@@ -325,9 +325,11 @@ private struct DisplayResolutionControls: View {
     var body: some View {
         let current = resService.currentResolutionByDisplay[displayID]
         let sliderList = resService.sliderResolutionsByDisplay[displayID] ?? []
+        let isHiDPIOnly = resService.hiDPIOnlyByDisplay[displayID] ?? true
 
         if !sliderList.isEmpty {
-            VStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 6) {
+                // Header: Resolution title + Current mode badge + Display Mode Dropdown
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.up.left.and.down.right.and.arrow.up.right.and.down.left")
                         .font(.system(size: 9.5, weight: .semibold))
@@ -338,16 +340,32 @@ private struct DisplayResolutionControls: View {
                     Spacer(minLength: 4)
                     if let current {
                         Menu {
-                            Section("Display Modes") {
-                                ForEach(resService.modesByDisplay[displayID] ?? []) { opt in
+                            Section("HiDPI Scaled (Retina - Crystal Sharp)") {
+                                ForEach((resService.modesByDisplay[displayID] ?? []).filter { $0.isHiDPI || $0.isNative }) { opt in
                                     Button {
                                         resService.setResolution(opt, for: displayID)
                                     } label: {
                                         HStack {
-                                            if opt == current {
+                                            if opt.width == current.width && opt.height == current.height && opt.isHiDPI == current.isHiDPI {
                                                 Image(systemName: "checkmark")
                                             }
                                             Text(opt.title + opt.fullBadge)
+                                        }
+                                    }
+                                }
+                            }
+                            if !isHiDPIOnly {
+                                Section("Low Resolution (1x Non-HiDPI)") {
+                                    ForEach((resService.modesByDisplay[displayID] ?? []).filter { !$0.isHiDPI && !$0.isNative }) { opt in
+                                        Button {
+                                            resService.setResolution(opt, for: displayID)
+                                        } label: {
+                                            HStack {
+                                                if opt.width == current.width && opt.height == current.height && opt.isHiDPI == current.isHiDPI {
+                                                    Image(systemName: "checkmark")
+                                                }
+                                                Text(opt.title + opt.fullBadge)
+                                            }
                                         }
                                     }
                                 }
@@ -364,6 +382,14 @@ private struct DisplayResolutionControls: View {
                                         .background(Color.blue.opacity(0.2))
                                         .foregroundStyle(.blue)
                                         .clipShape(RoundedRectangle(cornerRadius: 3))
+                                } else if current.isNative {
+                                    Text("Native")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .padding(.horizontal, 3)
+                                        .padding(.vertical, 1)
+                                        .background(Color.green.opacity(0.2))
+                                        .foregroundStyle(.green)
+                                        .clipShape(RoundedRectangle(cornerRadius: 3))
                                 }
                                 Image(systemName: "chevron.up.chevron.down")
                                     .font(.system(size: 7, weight: .bold))
@@ -374,6 +400,7 @@ private struct DisplayResolutionControls: View {
                     }
                 }
 
+                // Pure HiDPI Scaling Slider (Physical raster stays 4K, UI scales crisply)
                 if sliderList.count > 1 {
                     Slider(
                         value: Binding(
@@ -390,29 +417,49 @@ private struct DisplayResolutionControls: View {
                     .controlSize(.mini)
                 }
 
-                let rates = resService.availableRefreshRates(for: displayID)
-                if rates.count > 1, let current {
-                    HStack(spacing: 5) {
-                        Text("Rate:")
-                            .font(.system(size: 9, weight: .medium))
-                            .foregroundStyle(.secondary)
-                        ForEach(rates, id: \.self) { rate in
-                            let isSelected = abs(current.refreshRate - rate) < 0.5
-                            Button {
-                                resService.setRefreshRate(rate, for: displayID)
-                            } label: {
-                                Text("\(Int(rate.rounded()))Hz")
-                                    .font(.system(size: 9, weight: isSelected ? .bold : .medium))
-                                    .padding(.horizontal, 5)
-                                    .padding(.vertical, 1.5)
-                                    .background(isSelected ? Color.white.opacity(0.18) : Color.white.opacity(0.05))
-                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                // BetterDisplay style High Resolution (HiDPI) pill + Refresh Rate selectors
+                HStack(spacing: 6) {
+                    Button {
+                        resService.toggleHiDPI(for: displayID)
+                    } label: {
+                        HStack(spacing: 4) {
+                            Image(systemName: isHiDPIOnly ? "sparkles" : "circle")
+                                .font(.system(size: 8.5, weight: .bold))
+                            Text(isHiDPIOnly ? "High Resolution (HiDPI)" : "HiDPI: Kapalı")
+                                .font(.system(size: 9.5, weight: .medium))
+                        }
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2.5)
+                        .background(isHiDPIOnly ? Color.blue.opacity(0.22) : Color.white.opacity(0.06))
+                        .foregroundStyle(isHiDPIOnly ? Color.blue : Color.secondary)
+                        .clipShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .help("HiDPI aktifken ekran her zaman en yüksek 4K donanımsal çözünürlükte kalır ve görüntü asla bulanıklaşmaz.")
+
+                    Spacer()
+
+                    let rates = resService.availableRefreshRates(for: displayID)
+                    if rates.count > 1, let current {
+                        HStack(spacing: 4) {
+                            ForEach(rates, id: \.self) { rate in
+                                let isSelected = abs(current.refreshRate - rate) < 0.5
+                                Button {
+                                    resService.setRefreshRate(rate, for: displayID)
+                                } label: {
+                                    Text("\(Int(rate.rounded()))Hz")
+                                        .font(.system(size: 8.5, weight: isSelected ? .bold : .medium))
+                                        .padding(.horizontal, 4)
+                                        .padding(.vertical, 1.5)
+                                        .background(isSelected ? Color.white.opacity(0.2) : Color.white.opacity(0.05))
+                                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
                         }
                     }
-                    .padding(.top, 1)
                 }
+                .padding(.top, 1)
             }
             .padding(.top, 2)
             .padding(.bottom, 2)

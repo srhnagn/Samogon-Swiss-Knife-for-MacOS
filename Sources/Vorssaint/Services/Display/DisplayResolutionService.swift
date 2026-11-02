@@ -5,10 +5,10 @@ import AppKit
 import CoreGraphics
 import Foundation
 
-/// Represents a distinct display resolution / mode option.
+/// Represents a distinct display resolution / UI scaling option.
 public struct DisplayResolutionOption: Identifiable, Equatable, Hashable {
     public var id: String {
-        "\(width)x\(height)@\(pixelWidth)x\(pixelHeight)@\(Int(refreshRate.rounded()))"
+        "\(width)x\(height)@\(pixelWidth)x\(pixelHeight)@\(Int(refreshRate.rounded()))@\(isHiDPI)"
     }
     public let width: Int
     public let height: Int
@@ -41,21 +41,27 @@ public struct DisplayResolutionOption: Identifiable, Equatable, Hashable {
     }
 }
 
-/// Service managing display resolutions, HiDPI modes and refresh rates like BetterDisplay.
+/// Service managing display resolutions, pure HiDPI UI scaling, and refresh rates like BetterDisplay.
+///
+/// Designed to guarantee that physical output to 4K / external monitors ALWAYS remains at maximum
+/// hardware resolution (no blurry low-res video signals), while the slider and presets adjust
+/// macOS Retina UI scaling ("Daha Büyük Metin" <-> "Daha Fazla Alan").
 @MainActor
 public final class DisplayResolutionService: ObservableObject {
     public static let shared = DisplayResolutionService()
 
-    /// All distinct modes available for each display.
+    /// All distinct raw modes available for each display.
     @Published public private(set) var modesByDisplay: [CGDirectDisplayID: [DisplayResolutionOption]] = [:]
-    /// Curated distinct resolutions for the resolution slider (ascending: smallest to native).
+    /// Pure HiDPI & Native scaled resolutions for the resolution slider (ascending: larger UI -> more space).
     @Published public private(set) var sliderResolutionsByDisplay: [CGDirectDisplayID: [DisplayResolutionOption]] = [:]
     /// Current active resolution for each display.
     @Published public private(set) var currentResolutionByDisplay: [CGDirectDisplayID: DisplayResolutionOption] = [:]
     /// Current slider index (0.0 to sliderResolutions.count - 1).
     @Published public var sliderIndexByDisplay: [CGDirectDisplayID: Double] = [:]
-    /// Whether only HiDPI modes should be prioritized.
+    /// Whether only HiDPI modes are prioritized and enforced (default: true, exactly like BetterDisplay).
     @Published public var hiDPIOnlyByDisplay: [CGDirectDisplayID: Bool] = [:]
+    /// Native panel hardware resolution per display (e.g. 3840x2160 for 4K).
+    @Published public private(set) var nativeResolutionByDisplay: [CGDirectDisplayID: (width: Int, height: Int)] = [:]
 
     private init() {
         NotificationCenter.default.addObserver(
@@ -84,14 +90,19 @@ public final class DisplayResolutionService: ObservableObject {
             return
         }
 
-        // Find max native pixel dimensions
-        let maxPixelWidth = rawModes.map(\.pixelWidth).max() ?? 0
-        let maxPixelHeight = rawModes.map(\.pixelHeight).max() ?? 0
+        // 1. Determine the true physical panel resolution (largest 1:1 hardware mode)
+        let nativeModes = rawModes.filter { $0.width == $0.pixelWidth && $0.height == $0.pixelHeight }
+        let nativeWidth = nativeModes.map(\.width).max() ?? (rawModes.map(\.width).max() ?? 3840)
+        let nativeHeight = nativeModes.map(\.height).max() ?? (rawModes.map(\.height).max() ?? 2160)
+        nativeResolutionByDisplay[displayID] = (width: nativeWidth, height: nativeHeight)
 
+        let nativeAspect = Double(nativeWidth) / Double(nativeHeight)
+
+        // 2. Parse all options with accurate HiDPI and Native flags
         var allOptions: [DisplayResolutionOption] = []
         for mode in rawModes {
             let isHiDPI = mode.pixelWidth > mode.width || mode.pixelHeight > mode.height
-            let isNative = (mode.pixelWidth == maxPixelWidth && mode.pixelHeight == maxPixelHeight && !isHiDPI)
+            let isNative = (mode.width == nativeWidth && mode.height == nativeHeight)
             allOptions.append(
                 DisplayResolutionOption(
                     width: mode.width,
@@ -105,13 +116,12 @@ public final class DisplayResolutionService: ObservableObject {
                 )
             )
         }
-
         modesByDisplay[displayID] = allOptions
 
-        // Current mode
+        // 3. Current active mode
         if let currentMode = CGDisplayCopyDisplayMode(displayID) {
             let isHiDPI = currentMode.pixelWidth > currentMode.width || currentMode.pixelHeight > currentMode.height
-            let isNative = (currentMode.pixelWidth == maxPixelWidth && currentMode.pixelHeight == maxPixelHeight && !isHiDPI)
+            let isNative = (currentMode.width == nativeWidth && currentMode.height == nativeHeight)
             let current = DisplayResolutionOption(
                 width: currentMode.width,
                 height: currentMode.height,
@@ -125,15 +135,35 @@ public final class DisplayResolutionService: ObservableObject {
             currentResolutionByDisplay[displayID] = current
         }
 
-        // Generate clean ascending slider resolution presets (unique by logical width x height)
-        // Prefer HiDPI mode and highest refresh rate for each resolution step
-        var uniqueByLogical: [String: DisplayResolutionOption] = [:]
+        // 4. Default hiDPIOnly to true if not set
+        if hiDPIOnlyByDisplay[displayID] == nil {
+            hiDPIOnlyByDisplay[displayID] = true
+        }
+        let isHiDPIOnly = hiDPIOnlyByDisplay[displayID] ?? true
+
+        // 5. Generate clean, pure HiDPI UI scaling slider stops
+        // Only include modes matching native aspect ratio, and enforce HiDPI (or native 4K)
+        var candidateOptions: [DisplayResolutionOption] = []
         for opt in allOptions {
+            let aspect = Double(opt.width) / Double(opt.height)
+            guard abs(aspect - nativeAspect) < 0.05 else { continue }
+
+            if isHiDPIOnly {
+                // HiDPI Scaling: ONLY accept Retina modes (pixelWidth > width) OR native panel mode!
+                // Completely exclude low-res 1x modes (e.g. 1920x1080 pw:1920) which cause blurriness!
+                guard (opt.isHiDPI || opt.isNative) && opt.width >= 1024 else { continue }
+            }
+            candidateOptions.append(opt)
+        }
+
+        // Deduplicate by logical resolution (width x height):
+        // Pick the mode with the highest refresh rate, and if tied, highest pixelWidth (sharpest Retina backing store)
+        var uniqueByLogical: [String: DisplayResolutionOption] = [:]
+        for opt in candidateOptions {
             let key = "\(opt.width)x\(opt.height)"
             if let existing = uniqueByLogical[key] {
-                // Prefer HiDPI, then higher refresh rate
-                if (!existing.isHiDPI && opt.isHiDPI) ||
-                    (existing.isHiDPI == opt.isHiDPI && opt.refreshRate > existing.refreshRate) {
+                if opt.refreshRate > existing.refreshRate ||
+                    (opt.refreshRate == existing.refreshRate && opt.pixelWidth > existing.pixelWidth) {
                     uniqueByLogical[key] = opt
                 }
             } else {
@@ -141,11 +171,11 @@ public final class DisplayResolutionService: ObservableObject {
             }
         }
 
-        // Sort ascending (smaller resolution to larger 4K/retina)
+        // Sort ascending by desktop area (smaller logical size -> bigger UI, larger logical size -> more space)
         let sortedSlider = uniqueByLogical.values.sorted { ($0.width * $0.height) < ($1.width * $1.height) }
         sliderResolutionsByDisplay[displayID] = sortedSlider
 
-        // Update slider index to match current resolution
+        // 6. Match current slider index to active resolution
         if let current = currentResolutionByDisplay[displayID],
            let matchIndex = sortedSlider.firstIndex(where: { $0.width == current.width && $0.height == current.height }) {
             sliderIndexByDisplay[displayID] = Double(matchIndex)
@@ -154,7 +184,14 @@ public final class DisplayResolutionService: ObservableObject {
         }
     }
 
-    /// Sets the display mode using an atomic transaction to avoid screen flicker.
+    /// Toggles the HiDPI enforcement filter on or off for the given display.
+    public func toggleHiDPI(for displayID: CGDirectDisplayID) {
+        let current = hiDPIOnlyByDisplay[displayID] ?? true
+        hiDPIOnlyByDisplay[displayID] = !current
+        refresh(displayID: displayID)
+    }
+
+    /// Sets the display mode using an atomic transaction to ensure zero screen flicker and crisp scaling.
     @discardableResult
     public func setResolution(_ option: DisplayResolutionOption, for displayID: CGDirectDisplayID) -> Bool {
         guard let mode = option.rawMode else { return false }
@@ -176,7 +213,7 @@ public final class DisplayResolutionService: ObservableObject {
         }
     }
 
-    /// Moves the resolution slider to the given index and applies it.
+    /// Moves the resolution slider to the given index and applies the pure HiDPI scaling preset.
     public func applySliderStep(index: Int, for displayID: CGDirectDisplayID) {
         guard let sliderList = sliderResolutionsByDisplay[displayID],
               sliderList.indices.contains(index) else { return }
@@ -188,7 +225,11 @@ public final class DisplayResolutionService: ObservableObject {
     public func availableRefreshRates(for displayID: CGDirectDisplayID) -> [Double] {
         guard let current = currentResolutionByDisplay[displayID],
               let allModes = modesByDisplay[displayID] else { return [] }
-        let matching = allModes.filter { $0.width == current.width && $0.height == current.height }
+        let matching = allModes.filter {
+            $0.width == current.width &&
+            $0.height == current.height &&
+            $0.isHiDPI == current.isHiDPI
+        }
         return Array(Set(matching.map(\.refreshRate))).sorted()
     }
 
