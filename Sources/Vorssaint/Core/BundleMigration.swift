@@ -22,19 +22,32 @@ import AppKit
 /// could mistake the just-updated app for a leftover; that is fixed by routing
 /// the old-name case to a rename and comparing canonical paths everywhere else.
 enum BundleMigration {
-    private static let oldName = "Vorssaint Utils.app"
-    private static let newName = "Vorssaint.app"
+    private static let oldName = "Vorssaint.app"
+    private static let newName = "Samogon.app"
 
     /// Returns true when the app is about to quit and relaunch under the new
     /// name; the caller should then skip the rest of startup.
     @discardableResult
     static func run() -> Bool {
+        migrateLegacyPreferencesIfNeeded()
         let bundleURL = Bundle.main.bundleURL
         if bundleURL.lastPathComponent == oldName {
             return renameSelfAndRelaunch(from: bundleURL)
         }
         retireStrayOldBundle(running: bundleURL)
         return false
+    }
+
+    private static func migrateLegacyPreferencesIfNeeded() {
+        let defaults = UserDefaults.standard
+        let migratedKey = "samogon.migratedFromVorssaint"
+        guard !defaults.bool(forKey: migratedKey) else { return }
+        if let legacy = UserDefaults(suiteName: "com.vorssaint.utils") {
+            for (key, value) in legacy.dictionaryRepresentation() where defaults.object(forKey: key) == nil {
+                defaults.set(value, forKey: key)
+            }
+        }
+        defaults.set(true, forKey: migratedKey)
     }
 
     /// Renames our own bundle to the new name from a detached helper, then quits.

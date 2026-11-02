@@ -44,19 +44,6 @@ final class AppUpdatesService: ObservableObject {
     @Published private(set) var lastError: String?
 
     private let workQueue = DispatchQueue(label: "com.vorssaint.appupdates", qos: .utility)
-    private lazy var lookupSession: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 10
-        configuration.timeoutIntervalForResource = 20
-        return URLSession(configuration: configuration)
-    }()
-    private lazy var catalogSession: URLSession = {
-        let configuration = URLSessionConfiguration.default
-        configuration.requestCachePolicy = .useProtocolCachePolicy
-        configuration.timeoutIntervalForRequest = 10
-        configuration.timeoutIntervalForResource = 20
-        return URLSession(configuration: configuration)
-    }()
     private var timer: Timer?
     private var wakeObserver: NSObjectProtocol?
     private var scanGeneration = 0
@@ -396,38 +383,7 @@ final class AppUpdatesService: ObservableObject {
     private func storeEntries(for candidates: [AppUpdatesSupport.InstalledApp],
                               country: String?, preferStoreIDs: Bool,
                               completion: @escaping ([String: AppUpdatesSupport.StoreEntry]) -> Void) {
-        guard !candidates.isEmpty else {
-            completion([:])
-            return
-        }
-        let groups = Dictionary(grouping: candidates) { preferStoreIDs && $0.storeID != nil }
-        var merged: [String: AppUpdatesSupport.StoreEntry] = [:]
-        let group = DispatchGroup()
-        let lock = NSLock()
-
-        for (useIDs, apps) in groups {
-            for start in stride(from: 0, to: apps.count, by: AppUpdatesSupport.storeLookupBatchSize) {
-                let batch = Array(apps[start..<min(start + AppUpdatesSupport.storeLookupBatchSize, apps.count)])
-                let lookup = useIDs
-                    ? AppUpdatesSupport.storeIDLookupURL(ids: batch.compactMap(\.storeID), country: country)
-                    : AppUpdatesSupport.storeLookupURL(bundleIDs: batch.map(\.bundleID), country: country)
-                guard let url = lookup else { continue }
-                group.enter()
-                lookupSession.dataTask(with: url) { data, response, error in
-                    defer { group.leave() }
-                    let body = error == nil ? data : nil
-                    let statusCode = (response as? HTTPURLResponse)?.statusCode
-                    let entries = useIDs
-                        ? AppUpdatesSupport.storeMetadataResponse(body, statusCode: statusCode)
-                        : AppUpdatesSupport.storeLookupResponse(body, statusCode: statusCode)
-                    lock.lock()
-                    merged.merge(entries) { _, new in new }
-                    lock.unlock()
-                }.resume()
-            }
-        }
-
-        group.notify(queue: workQueue) { completion(merged) }
+        workQueue.async { completion([:]) }
     }
 
     // MARK: - Online catalog source
@@ -532,39 +488,9 @@ final class AppUpdatesService: ObservableObject {
                                        operatingSystemVersion: String,
                                        forceRefresh: Bool,
                                        completion: @escaping (SourceResult) -> Void) {
-        guard !candidates.isEmpty else {
-            completion(SourceResult(items: [], available: true))
-            return
+        workQueue.async {
+            completion(SourceResult(items: [], available: false, uncheckedApps: candidates))
         }
-
-        let now = Date()
-        if !forceRefresh, let cache = onlineCatalogCache {
-            let age = now.timeIntervalSince(cache.loadedAt)
-            if age >= 0, age < Self.onlineCatalogCacheLifetime {
-                completion(onlineResult(candidates: candidates,
-                                        catalog: cache.entries,
-                                        operatingSystemVersion: operatingSystemVersion))
-                return
-            }
-        }
-
-        var request = URLRequest(url: AppUpdatesSupport.onlineCatalogURL)
-        if forceRefresh { request.cachePolicy = .reloadIgnoringLocalCacheData }
-        catalogSession.dataTask(with: request) { [weak self] data, response, _ in
-            guard let self else { return }
-            let statusCode = (response as? HTTPURLResponse)?.statusCode
-            self.workQueue.async {
-                guard let entries = AppUpdatesSupport.parseOnlineCatalogResponse(
-                    data, statusCode: statusCode) else {
-                    completion(SourceResult(items: [], available: false, uncheckedApps: candidates))
-                    return
-                }
-                self.onlineCatalogCache = (Date(), entries)
-                completion(self.onlineResult(candidates: candidates,
-                                             catalog: entries,
-                                             operatingSystemVersion: operatingSystemVersion))
-            }
-        }.resume()
     }
 
     private func onlineResult(candidates: [AppUpdatesSupport.InstalledApp],
@@ -867,10 +793,10 @@ final class AppUpdatesService: ObservableObject {
     /// package manager replace a running bundle is exactly what that updater
     /// exists to do safely.
     private static func isOwnBundle(_ bundleID: String) -> Bool {
-        bundleID == Bundle.main.bundleIdentifier || bundleID.hasPrefix("com.vorssaint")
+        bundleID == Bundle.main.bundleIdentifier || bundleID.hasPrefix("com.samogon") || bundleID.hasPrefix("com.vorssaint")
     }
 
-    private static let ownPackageTokens: Set<String> = ["vorssaint", "vorssaint@beta", "vorssaint-beta"]
+    private static let ownPackageTokens: Set<String> = ["samogon", "vorssaint", "vorssaint@beta", "vorssaint-beta"]
 
     /// The package manager refreshes its own catalog on the way, which can sit
     /// on a slow network. A ceiling keeps a stalled command from leaving the

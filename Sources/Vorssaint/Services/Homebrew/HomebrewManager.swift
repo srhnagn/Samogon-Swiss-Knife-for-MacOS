@@ -45,12 +45,6 @@ final class HomebrewManager: ObservableObject {
     private var cancelRequested = false
     private var ownershipLoads: [String: [(Result<HomebrewPackage?, HomebrewOwnershipError>) -> Void]] = [:]
     private var completedOperationCleanup: DispatchWorkItem?
-    private lazy var analyticsSession: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 6
-        configuration.timeoutIntervalForResource = 8
-        return URLSession(configuration: configuration)
-    }()
 
     var isBusy: Bool {
         isLoadingInstalled || isSearching || isLoadingDetails || operation != nil
@@ -505,25 +499,7 @@ final class HomebrewManager: ObservableObject {
     }
 
     private func loadPopularityIfNeeded(kind: HomebrewPackageKind) {
-        if popularityCache[kind]?.isFresh == true {
-            applyPopularityToCurrentSearch(kind: kind)
-            return
-        }
-        guard !popularityLoads.contains(kind) else { return }
-        popularityLoads.insert(kind)
-        isLoadingPopularity = true
-        let url = HomebrewAnalytics.url(kind: kind)
-        analyticsSession.dataTask(with: url) { [weak self] data, _, _ in
-            DispatchQueue.main.async {
-                guard let self else { return }
-                self.popularityLoads.remove(kind)
-                self.isLoadingPopularity = !self.popularityLoads.isEmpty
-                guard let data,
-                      let values = try? HomebrewAnalytics.parse(data, kind: kind) else { return }
-                self.popularityCache[kind] = PopularityCacheEntry(values: values, fetchedAt: Date())
-                self.applyPopularityToCurrentSearch(kind: kind)
-            }
-        }.resume()
+        isLoadingPopularity = false
     }
 
     private func applyPopularityToCurrentSearch(kind: HomebrewPackageKind) {

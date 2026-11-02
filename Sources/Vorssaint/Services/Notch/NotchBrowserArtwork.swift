@@ -29,7 +29,6 @@ final class NotchBrowserArtwork {
     private var wanted: String?
     private var inFlight: String?
     private var generation = UUID()
-    private var downloadSession: URLSession?
     /// The YouTube tabs of the last session file read, or nil when it could
     /// not be read, so an attempt that finds the same file unchanged decodes
     /// nothing. Every other tab is dropped as the file is read, and these go
@@ -60,20 +59,16 @@ final class NotchBrowserArtwork {
         guard let playback, let key = NotchBrowserArtworkSupport.lookupKey(for: playback),
               let bundle = playback.track.appBundleIdentifier,
               let title = playback.track.title else { return cancel() }
-        var previous: URLSession?
         let requested = lock.withLock { () -> UUID? in
             wanted = key
             guard inFlight != key else { return nil }
             generation = UUID()
-            previous = downloadSession
-            downloadSession = nil
             inFlight = nil
             guard covers[key] == nil,
                   failedAt[key].map({ Date().timeIntervalSince($0) >= Self.failureCooldown }) ?? true else { return nil }
             inFlight = key
             return generation
         }
-        previous?.invalidateAndCancel()
         guard let requested else {
             queue.async { [self] in
                 if lock.withLock({ inFlight == nil }) { session = nil }
@@ -87,15 +82,11 @@ final class NotchBrowserArtwork {
     /// Stops the download too. A late reply cannot continue a cancelled lookup,
     /// even when the same track has already started a new one.
     func cancel() {
-        let previous = lock.withLock { () -> URLSession? in
+        lock.withLock {
             generation = UUID()
             wanted = nil
             inFlight = nil
-            let previous = downloadSession
-            downloadSession = nil
-            return previous
         }
-        previous?.invalidateAndCancel()
         queue.async { [self] in
             if lock.withLock({ inFlight == nil }) { session = nil }
         }
@@ -106,28 +97,11 @@ final class NotchBrowserArtwork {
             && lock.withLock { generation == lookup.generation && wanted == lookup.key && inFlight == lookup.key }
     }
 
-    /// Each response returns to the lookup queue and rechecks consent and
-    /// identity before it can decode, retry, download another URL or publish.
     private func load(_ url: URL, accept: String, for lookup: Lookup, completion: @escaping (Data?) -> Void) {
-        guard accepts(lookup) else { return finish(lookup, failed: false) }
-        let download = NotchBrowserArtworkDownload.load(url, accept: accept) { [self] data in
-            queue.async { [self] in
-                guard accepts(lookup) else { return finish(lookup, failed: false) }
-                let current = lock.withLock { () -> Bool in
-                    guard generation == lookup.generation, wanted == lookup.key else { return false }
-                    downloadSession = nil
-                    return true
-                }
-                guard current else { return }
-                completion(data)
-            }
+        queue.async { [self] in
+            guard accepts(lookup) else { return finish(lookup, failed: false) }
+            completion(nil)
         }
-        let kept = lock.withLock { () -> Bool in
-            guard generation == lookup.generation, wanted == lookup.key else { return false }
-            downloadSession = download
-            return true
-        }
-        if !kept { download.invalidateAndCancel() }
     }
 
     private func attempt(_ index: Int, _ lookup: Lookup, askedApple: Bool = false) {
@@ -194,7 +168,6 @@ final class NotchBrowserArtwork {
             guard generation == lookup.generation else { return false }
             let key = lookup.key
             if inFlight == key { inFlight = nil }
-            downloadSession = nil
             if failed {
                 // Only failures still inside their cooldown matter.
                 let now = Date()
@@ -273,53 +246,3 @@ final class NotchBrowserArtwork {
     }
 }
 
-/// A single ephemeral request with no cookies or cache, bounded while bytes
-/// arrive. The delegate refuses redirects, so a request only ever reaches the
-/// host it names, whether YouTube's thumbnails, Apple's search or Apple's artwork.
-private final class NotchBrowserArtworkDownload: NSObject, URLSessionDataDelegate {
-    private var data = Data()
-    private var accepted = false
-    private let completion: (Data?) -> Void
-    private init(completion: @escaping (Data?) -> Void) { self.completion = completion }
-
-    static func load(_ url: URL, accept: String, completion: @escaping (Data?) -> Void) -> URLSession {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 10
-        configuration.timeoutIntervalForResource = 15
-        configuration.urlCache = nil
-        configuration.urlCredentialStorage = nil
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        configuration.httpAdditionalHeaders = ["User-Agent": "Vorssaint", "Accept": accept]
-        let delegate = NotchBrowserArtworkDownload(completion: completion)
-        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        session.dataTask(with: url).resume()
-        session.finishTasksAndInvalidate()
-        return session
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        accepted = (response as? HTTPURLResponse)?.statusCode == 200
-            && response.expectedContentLength <= NotchBrowserArtworkSupport.maximumArtworkBytes
-        completionHandler(accepted ? .allow : .cancel)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
-        guard accepted, chunk.count <= NotchBrowserArtworkSupport.maximumArtworkBytes - data.count else {
-            accepted = false
-            dataTask.cancel()
-            return
-        }
-        data.append(chunk)
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        completion(error == nil && accepted ? data : nil)
-    }
-}

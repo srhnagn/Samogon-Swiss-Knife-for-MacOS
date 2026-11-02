@@ -1114,93 +1114,15 @@ enum RadialMenuFaviconFetcher {
         }
     }
 
-    private final class FaviconDownload: NSObject, URLSessionDataDelegate {
-        private let url: URL
-        private let byteLimit: Int
+    private final class FaviconDownload {
         private let completion: (Result<Data, Error>) -> Void
-        private let origin: Origin
-        private var session: URLSession?
-        private var data = Data()
-        private var finished = false
 
         init(url: URL, byteLimit: Int, completion: @escaping (Result<Data, Error>) -> Void) {
-            self.url = url
-            self.byteLimit = byteLimit
             self.completion = completion
-            origin = Origin(url)!
         }
 
         func start() {
-            var request = URLRequest(url: url,
-                                     cachePolicy: .reloadIgnoringLocalCacheData,
-                                     timeoutInterval: 5)
-            request.setValue("image/*", forHTTPHeaderField: "Accept")
-            let configuration = URLSessionConfiguration.ephemeral
-            configuration.timeoutIntervalForRequest = 5
-            configuration.timeoutIntervalForResource = 5
-            let session = URLSession(configuration: configuration,
-                                     delegate: self,
-                                     delegateQueue: nil)
-            self.session = session
-            session.dataTask(with: request).resume()
-        }
-
-        func urlSession(_ session: URLSession,
-                        dataTask: URLSessionDataTask,
-                        didReceive response: URLResponse,
-                        completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-            guard let http = response as? HTTPURLResponse,
-                  (200...299).contains(http.statusCode),
-                  response.expectedContentLength <= 0
-                    || response.expectedContentLength <= Int64(byteLimit)
-            else {
-                completionHandler(.cancel)
-                finish(.failure(FaviconError.notFound))
-                return
-            }
-            completionHandler(.allow)
-        }
-
-        func urlSession(_ session: URLSession,
-                        dataTask: URLSessionDataTask,
-                        didReceive chunk: Data) {
-            guard data.count + chunk.count <= byteLimit else {
-                dataTask.cancel()
-                finish(.failure(FaviconError.notFound))
-                return
-            }
-            data.append(chunk)
-        }
-
-        func urlSession(_ session: URLSession,
-                        task: URLSessionTask,
-                        willPerformHTTPRedirection newResponse: HTTPURLResponse,
-                        newRequest request: URLRequest,
-                        completionHandler: @escaping (URLRequest?) -> Void) {
-            guard let redirectURL = request.url,
-                  Origin(redirectURL) == origin else {
-                completionHandler(nil)
-                return
-            }
-            completionHandler(request)
-        }
-
-        func urlSession(_ session: URLSession,
-                        task: URLSessionTask,
-                        didCompleteWithError error: Error?) {
-            if let error {
-                finish(.failure(error))
-            } else {
-                finish(.success(data))
-            }
-        }
-
-        private func finish(_ result: Result<Data, Error>) {
-            guard !finished else { return }
-            finished = true
-            session?.finishTasksAndInvalidate()
-            session = nil
-            completion(result)
+            completion(.failure(FaviconError.notFound))
         }
     }
 }

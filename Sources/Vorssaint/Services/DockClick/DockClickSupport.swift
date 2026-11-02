@@ -50,7 +50,9 @@ enum DockClickSupport {
     /// Both local and published builds may be running during development.
     /// Neither is ever a valid target for the other's global Dock click tap.
     static func isOwnBundleIdentifier(_ bundleIdentifier: String?) -> Bool {
-        bundleIdentifier == "com.vorssaint.utils"
+        bundleIdentifier == "com.samogon.utils"
+            || bundleIdentifier == "com.samogon.utils.dev"
+            || bundleIdentifier == "com.vorssaint.utils"
             || bundleIdentifier == "com.vorssaint.utils.dev"
     }
 

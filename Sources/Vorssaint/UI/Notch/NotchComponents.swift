@@ -706,13 +706,23 @@ struct NotchControlSurface: ViewModifier {
             } else {
 #if compiler(>=6.2)
                 if #available(macOS 26, *), glass, !reduceTransparency {
-                    content.background(.white.opacity(selected ? 0.12 : 0.065), in: shape)
+                    content.background(.white.opacity(selected ? 0.10 : 0.042), in: shape)
                         .glassEffect(.regular.interactive(interactive), in: shape)
                 } else {
-                    content.background(.white.opacity(selected ? 0.12 : 0.065), in: shape)
+                    content
+                        .background(.white.opacity(selected ? 0.095 : 0.038), in: shape)
+                        .overlay {
+                            shape.strokeBorder(.white.opacity(selected ? 0.14 : 0.052), lineWidth: 0.5)
+                                .allowsHitTesting(false)
+                        }
                 }
 #else
-                content.background(.white.opacity(selected ? 0.12 : 0.065), in: shape)
+                content
+                    .background(.white.opacity(selected ? 0.095 : 0.038), in: shape)
+                    .overlay {
+                        shape.strokeBorder(.white.opacity(selected ? 0.14 : 0.052), lineWidth: 0.5)
+                            .allowsHitTesting(false)
+                    }
 #endif
             }
         }

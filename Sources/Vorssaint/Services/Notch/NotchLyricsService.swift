@@ -13,7 +13,6 @@ final class NotchLyricsService: ObservableObject {
     var lyrics: NotchLyrics? { memory.lyrics }
     var offset: Double { memory.offset }
     private var track: NotchMusicIdentity? { memory.track }
-    private var session: URLSession?
     private var generation = UUID()
     private var visible = false
     private var online = false
@@ -97,35 +96,12 @@ final class NotchLyricsService: ObservableObject {
         generation = UUID()
         aliasWork?.cancel()
         aliasWork = nil
-        session?.invalidateAndCancel()
-        session = nil
         importPanel?.cancel(nil)
         importPanel = nil
     }
 
     private func load(_ track: NotchMusicIdentity) {
-        if let attempt = settledAttempt, attempt.track == track, attempt.expires > Date() {
-            state = attempt.failed ? .failed : .unavailable
-            return
-        }
-        settledAttempt = nil
-        guard let url = NotchLyricsSupport.lookupURL(for: track) else { state = .unavailable; return }
-        state = .loading
-        let requested = generation
-        session = NotchLyricsDownload.load(url) { [weak self] result in
-            let lyrics = result.data.flatMap { NotchLyricsSupport.decode($0, for: track)
-                ?? NotchLyricsSupport.decodeCatalogMatch($0, for: track) }
-            DispatchQueue.main.async {
-                guard let self, self.acceptsResult(for: track, generation: requested) else { return }
-                self.session = nil
-                if let lyrics { self.finish(lyrics, for: track, failed: false) }
-                else if !result.canSearch { self.finish(nil, for: track, failed: true) }
-                else {
-                    self.search(track, urls: NotchLyricsSupport.searchURLs(for: track),
-                                candidates: [], failed: result.failed, generation: requested)
-                }
-            }
-        }
+        finish(nil, for: track, failed: false)
     }
 
     private func acceptsResult(for track: NotchMusicIdentity, generation requested: UUID) -> Bool {
@@ -138,117 +114,19 @@ final class NotchLyricsService: ObservableObject {
         state = lyrics != nil ? .ready : failed ? .failed : .unavailable
     }
 
-    /// Sequential, bounded catalog fallback. Each callback
-    /// rechecks visibility, consent and song identity before issuing another request.
     private func search(_ track: NotchMusicIdentity, urls: [URL], candidates: [NotchLyricsSupport.Candidate],
                         failed: Bool, generation requested: UUID,
                         verifiedArtistAliases: [String] = [], mayResolveAliases: Bool = true, mayDiscover: Bool = true) {
-        guard acceptsResult(for: track, generation: requested) else { return }
-        guard let url = urls.first else {
-            if candidates.isEmpty && !failed && mayDiscover && NotchLyricsSupport.prefersDiscovery(for: track) {
-                search(track, urls: NotchLyricsSupport.discoveryURLs(for: track), candidates: [], failed: false,
-                       generation: requested, verifiedArtistAliases: verifiedArtistAliases,
-                       mayResolveAliases: mayResolveAliases, mayDiscover: false)
-                return
-            }
-            if candidates.isEmpty && !failed && mayResolveAliases {
-                resolveArtist(track, generation: requested)
-                return
-            }
-            if candidates.isEmpty && !failed && mayDiscover {
-                search(track, urls: NotchLyricsSupport.discoveryURLs(for: track), candidates: [], failed: false,
-                       generation: requested, verifiedArtistAliases: verifiedArtistAliases,
-                       mayResolveAliases: false, mayDiscover: false)
-                return
-            }
-            finish(NotchLyricsSupport.bestLyrics(in: candidates), for: track, failed: failed)
-            return
-        }
-        session = NotchLyricsDownload.load(url, maximumBytes: NotchLyricsSupport.maximumSearchBytes) { [weak self] result in
-            let found = result.data.map { NotchLyricsSupport.searchCandidates($0, for: track,
-                                                        verifiedArtistAliases: verifiedArtistAliases) } ?? []
-            let knownRecording = result.data.map { NotchLyricsSupport.containsCatalogRecording($0, for: track) } ?? false
-            DispatchQueue.main.async {
-                guard let self, self.acceptsResult(for: track, generation: requested) else { return }
-                self.session = nil
-                let accumulated = candidates + found
-                if !result.canSearch {
-                    self.finish(NotchLyricsSupport.bestLyrics(in: accumulated), for: track, failed: true)
-                } else {
-                    self.search(track, urls: Array(urls.dropFirst()), candidates: accumulated,
-                                failed: failed || result.failed, generation: requested,
-                                verifiedArtistAliases: verifiedArtistAliases,
-                                mayResolveAliases: mayResolveAliases && !knownRecording, mayDiscover: mayDiscover && !knownRecording)
-                }
-            }
-        }
+        finish(nil, for: track, failed: false)
     }
 
-    /// Alias verification is a last resort, not a request on every track. Only
-    /// exact metadata identity membership is accepted, never a search score.
     private func resolveArtist(_ track: NotchMusicIdentity, generation requested: UUID) {
-        let key = NotchLyricsSupport.artistCacheKey(for: track)
-        if let cached = artistCache[key], cached.expires > Date() {
-            searchArtist(track, identity: cached.identity, failed: cached.failed, generation: requested)
-            return
-        }
-        guard let url = NotchLyricsSupport.artistIdentityURL(for: track) else {
-            finish(nil, for: track, failed: false)
-            return
-        }
-        requestArtistMetadata(url, track: track, generation: requested) { [weak self] result in
-            guard let self else { return }
-            guard let data = result.data else {
-                self.cacheArtist(nil, for: track, failed: true, generation: requested)
-                return
-            }
-            let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            let broad = (object?["count"] as? Int ?? 0) > 5
-            let artists = NotchLyricsSupport.artistIdentities(data, for: track, allowTruncated: broad)
-            if artists.count == 1 && artists[0].queryNames.isEmpty,
-               let recordingURL = NotchLyricsSupport.artistRecordingURL(for: track, candidates: artists) {
-                self.requestArtistMetadata(recordingURL, track: track, generation: requested) { [weak self] reply in
-                    guard let self else { return }
-                    let identity = reply.data.flatMap {
-                        NotchLyricsSupport.recordingArtistIdentity($0, for: track, candidates: artists)
-                    }
-                    self.cacheArtist(identity, for: track, failed: reply.data == nil, generation: requested)
-                }
-            } else if artists.count == 1 && !broad {
-                self.cacheArtist(artists.first, for: track, failed: false, generation: requested)
-            } else if !artists.isEmpty, let albumURL = NotchLyricsSupport.artistAlbumURL(for: track) {
-                self.requestArtistMetadata(albumURL, track: track, generation: requested) { [weak self] reply in
-                    guard let self else { return }
-                    let identity = reply.data.flatMap {
-                        NotchLyricsSupport.artistIdentity($0, for: track, candidates: artists)
-                    }
-                    self.cacheArtist(identity, for: track, failed: reply.data == nil, generation: requested)
-                }
-            } else {
-                self.cacheArtist(nil, for: track, failed: false, generation: requested)
-            }
-        }
+        finish(nil, for: track, failed: false)
     }
 
-    /// MusicBrainz requires at most one request per second. A cancelled or
-    /// superseded delayed request never leaves this process.
     private func requestArtistMetadata(_ url: URL, track: NotchMusicIdentity, generation requested: UUID,
                                        completion: @escaping (NotchLyricsDownloadResult) -> Void) {
-        let delay = max(0, 1.05 - (ProcessInfo.processInfo.systemUptime - lastAliasRequest))
-        let work = DispatchWorkItem { [weak self] in
-            guard let self, self.acceptsResult(for: track, generation: requested) else { return }
-            self.aliasWork = nil
-            self.lastAliasRequest = ProcessInfo.processInfo.systemUptime
-            self.session = NotchLyricsDownload.load(url) { [weak self] result in
-                DispatchQueue.main.async {
-                    guard let self, self.acceptsResult(for: track, generation: requested) else { return }
-                    self.session = nil
-                    completion(result)
-                }
-            }
-        }
-        aliasWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        completion(.missing)
     }
 
     private func cacheArtist(_ identity: NotchLyricsSupport.ArtistIdentity?, for track: NotchMusicIdentity,
@@ -351,61 +229,3 @@ final class NotchLyricsService: ObservableObject {
     }
 }
 
-/// An ephemeral request, bounded while bytes arrive. Redirects are refused
-/// so track metadata can only reach the hosts disclosed by the opt-in control.
-private final class NotchLyricsDownload: NSObject, URLSessionDataDelegate {
-    private var data = Data()
-    private var accepted = false
-    private var status: Int?
-    private let completion: (NotchLyricsDownloadResult) -> Void
-    private let maximumBytes: Int
-    private init(maximumBytes: Int, completion: @escaping (NotchLyricsDownloadResult) -> Void) {
-        self.maximumBytes = maximumBytes
-        self.completion = completion
-    }
-
-    static func load(_ url: URL, maximumBytes: Int = NotchLyricsSupport.maximumBytes, completion: @escaping (NotchLyricsDownloadResult) -> Void) -> URLSession {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 10
-        configuration.timeoutIntervalForResource = 15
-        configuration.urlCache = nil
-        configuration.urlCredentialStorage = nil
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "Developer"
-        configuration.httpAdditionalHeaders = ["User-Agent": "Vorssaint/\(version) (https://github.com/vorssaint/vorssaint-utils)", "Accept": "application/json"]
-        let delegate = NotchLyricsDownload(maximumBytes: maximumBytes, completion: completion)
-        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        session.dataTask(with: url).resume()
-        session.finishTasksAndInvalidate()
-        return session
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
-                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
-        status = (response as? HTTPURLResponse)?.statusCode
-        accepted = status == 200 && response.expectedContentLength <= maximumBytes
-        completionHandler(accepted ? .allow : .cancel)
-    }
-
-    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive chunk: Data) {
-        guard accepted, chunk.count <= maximumBytes - data.count else {
-            accepted = false
-            dataTask.cancel()
-            return
-        }
-        data.append(chunk)
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
-                    newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) {
-        completionHandler(nil)
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
-        if error == nil && accepted { completion(.payload(data)) }
-        else if status == 404 { completion(.missing) }
-        else if let status, (500...599).contains(status) { completion(.serviceUnavailable) }
-        else { completion(.failed) }
-    }
-}
