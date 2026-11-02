@@ -74,6 +74,7 @@ final class ScrollInverter: ObservableObject {
     private var linearCarryHorizontal: Double = 0
     private let pinchZoomLock = NSLock()
     private var zoomState = ScrollZoomGestureState()
+    private var zoomEndWorkItem: DispatchWorkItem?
     private var tapCreationRetryUsed = false
     private var tapCreationRetryWork: DispatchWorkItem?
 
@@ -378,7 +379,25 @@ final class ScrollInverter: ObservableObject {
         let transition = zoomState.beginPinch(modifier, at: point)
         if transition.endPrevious { postPinch(phase: 4, magnification: 0, at: previous) }
         if transition.begin { postPinch(phase: 1, magnification: 0, at: point) }
-        postPinch(phase: 2, magnification: delta * 0.005, at: point)
+
+        // Subdivide the wheel notch into smooth high-frequency micro-steps
+        // so browsers (Chrome, Safari, Firefox) execute fluid continuous GPU zoom.
+        let subSteps = 4
+        let stepMag = (delta * 0.0035) / Double(subSteps)
+        for i in 0..<subSteps {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.012) { [weak self] in
+                self?.postPinch(phase: 2, magnification: stepMag, at: point)
+            }
+        }
+
+        zoomEndWorkItem?.cancel()
+        let endItem = DispatchWorkItem { [weak self] in
+            self?.pinchZoomLock.withLock {
+                self?.endPinchZoomLocked()
+            }
+        }
+        zoomEndWorkItem = endItem
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: endItem)
     }
 
     private func endPinchZoomLocked() {

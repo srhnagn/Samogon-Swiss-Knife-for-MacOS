@@ -70,6 +70,8 @@ final class MouseButtonShortcutService: ObservableObject {
     /// The held press being watched for such a drag. Only touched from the tap
     /// callback and from preference changes, both on the main thread.
     private var spacesGesture: SpacesGesturePress?
+    private var lastMiddleClickTime: TimeInterval = 0
+    private var pendingMiddleClickWork: DispatchWorkItem?
 
     /// A press on the bound button while it may still turn out to be a drag.
     /// The copy is what goes back to the app when it never does.
@@ -125,7 +127,8 @@ final class MouseButtonShortcutService: ObservableObject {
         // Capture holds the tap up by itself: the press being asked for may
         // be the drag's, and the drag's switch is not the shortcut switch.
         // Either capture row only exists while its own switch is on.
-        let wanted = (enabled && !mappings.isEmpty) || isCapturing || spacesButton != nil
+        let middleActionsWanted = defaults.bool(forKey: DefaultsKey.middleClickActionsEnabled)
+        let wanted = (enabled && !mappings.isEmpty) || isCapturing || spacesButton != nil || middleActionsWanted
         guard wanted else {
             stop()
             return
@@ -289,7 +292,8 @@ final class MouseButtonShortcutService: ObservableObject {
 
             let enabled = AppFeature.mouseButtonShortcuts.isAvailable
                 && UserDefaults.standard.bool(forKey: DefaultsKey.mouseButtonShortcutsEnabled)
-            let wanted = (enabled && !mappings.isEmpty) || isCapturing || spacesButton != nil
+            let middleActionsWanted = UserDefaults.standard.bool(forKey: DefaultsKey.middleClickActionsEnabled)
+            let wanted = (enabled && !mappings.isEmpty) || isCapturing || spacesButton != nil || middleActionsWanted
             let shouldRun = SessionActivitySupport.tapShouldRun(
                 featureWanted: wanted || !consumedButtons.isEmpty,
                 accessibilityGranted: AXIsProcessTrusted(),
@@ -350,7 +354,7 @@ final class MouseButtonShortcutService: ObservableObject {
             guard !MouseAppExceptions.shared.excludesActionTarget(.buttonShortcuts, at: event.location) else {
                 return Unmanaged.passUnretained(event)
             }
-            if button == spacesButton {
+            if button == spacesButton || (button == 2 && UserDefaults.standard.bool(forKey: DefaultsKey.middleClickActionsEnabled)) {
                 return armSpacesGesture(event, button: button)
             }
             guard let shortcut = MouseButtonShortcutSupport.firesShortcut(
@@ -373,10 +377,10 @@ final class MouseButtonShortcutService: ObservableObject {
             case .otherMouseUp:
                 spacesGesture = nil
                 guard gesture.tracker.didFire else {
-                    // The pointer never went far enough to mean anything, so
-                    // the press was only a click: hand it back first and let
-                    // this release close the pair. Below the thresholds this
-                    // feature costs the app nothing at all.
+                    if gesture.button == 2 && UserDefaults.standard.bool(forKey: DefaultsKey.middleClickActionsEnabled) {
+                        handleMiddleClickActions(at: event.location)
+                        return nil
+                    }
                     replaySpacesPress(gesture.down, proxy: proxy, at: event.location)
                     return Unmanaged.passUnretained(event)
                 }
@@ -486,6 +490,41 @@ final class MouseButtonShortcutService: ObservableObject {
         } else {
             down.post(tap: .cgSessionEventTap)
         }
+    }
+
+    private func handleMiddleClickActions(at point: CGPoint) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let gap = now - lastMiddleClickTime
+
+        if gap < 0.28 {
+            pendingMiddleClickWork?.cancel()
+            pendingMiddleClickWork = nil
+            lastMiddleClickTime = 0
+            postSmartZoom(at: point)
+        } else {
+            lastMiddleClickTime = now
+            pendingMiddleClickWork?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                self?.postQuickLook(at: point)
+            }
+            pendingMiddleClickWork = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: work)
+        }
+    }
+
+    private func postSmartZoom(at point: CGPoint) {
+        guard let event = CGEvent(source: nil) else { return }
+        event.type = CGEventType(rawValue: 32)! // smartMagnify
+        event.location = point
+        event.post(tap: .cghidEventTap)
+        NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .default)
+    }
+
+    private func postQuickLook(at point: CGPoint) {
+        guard let event = CGEvent(source: nil) else { return }
+        event.type = CGEventType(rawValue: 33)! // quickLook
+        event.location = point
+        event.post(tap: .cghidEventTap)
     }
 
     /// Smooth scrolling, Scroll Direction and linear scrolling all run at the

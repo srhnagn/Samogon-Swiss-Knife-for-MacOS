@@ -222,7 +222,9 @@ final class ScreenshotService: ObservableObject {
     }
 
     func captureScrolling() {
-        startCapture(.scrolling)
+        DispatchQueue.main.async {
+            SmartScrollingCaptureEngine.shared.start()
+        }
     }
 
     func captureFullScreen() {

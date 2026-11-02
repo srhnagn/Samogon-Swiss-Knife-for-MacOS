@@ -901,25 +901,58 @@ struct UtilitiesSection: View {
                                     }
                                 })
         case .screenshot:
-            UtilityActionButton(title: FeatureStrings.screenshot(l10n.language).pageTitle,
-                                caption: screenshotCaption,
-                                systemImage: "camera.viewfinder",
-                                isEditing: editing,
-                                showsDragHandle: true,
-                                visibility: $showScreenshot,
-                                needsAttention: !permissions.screenRecording,
-                                permissionButtonTitle: l10n.s.permissionRequest,
-                                permissionAction: permissions.screenRecording ? nil : grantScreenRecordingPermission,
-                                shortcutHint: shortcutHint(.screenshot),
-                                accessoryTitle: FeatureStrings.recentCaptures(l10n.language).title,
-                                accessorySystemImage: "clock.arrow.circlepath",
-                                accessoryAction: showRecentCaptures,
-                                action: {
-                                    appDelegate()?.closePopover()
-                                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
-                                        ScreenshotService.shared.capture()
-                                    }
-                                })
+            VStack(alignment: .leading, spacing: 6) {
+                UtilityActionButton(title: FeatureStrings.screenshot(l10n.language).pageTitle,
+                                    caption: screenshotCaption,
+                                    systemImage: "camera.viewfinder",
+                                    isEditing: editing,
+                                    showsDragHandle: true,
+                                    visibility: $showScreenshot,
+                                    needsAttention: !permissions.screenRecording,
+                                    permissionButtonTitle: l10n.s.permissionRequest,
+                                    permissionAction: permissions.screenRecording ? nil : grantScreenRecordingPermission,
+                                    shortcutHint: shortcutHint(.screenshot),
+                                    accessoryTitle: FeatureStrings.recentCaptures(l10n.language).title,
+                                    accessorySystemImage: "clock.arrow.circlepath",
+                                    accessoryAction: showRecentCaptures,
+                                    action: {
+                                        appDelegate()?.closePopover()
+                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                                            ScreenshotService.shared.capture()
+                                        }
+                                    })
+                if !editing {
+                    Button {
+                        appDelegate()?.closePopover()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                            SmartScrollingCaptureEngine.shared.start()
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: "rectangle.stack")
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Color.green)
+                            Text("Scrolling Capture (Shottr)")
+                                .font(.system(size: 11, weight: .medium))
+                            Spacer()
+                            Text("Auto-Scroll")
+                                .font(.system(size: 9.5, weight: .semibold))
+                                .padding(.horizontal, 5)
+                                .padding(.vertical, 1.5)
+                                .background(Color.green.opacity(0.18))
+                                .foregroundStyle(Color.green)
+                                .clipShape(RoundedRectangle(cornerRadius: 4))
+                        }
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 10)
+                        .background(Color.white.opacity(0.04))
+                        .clipShape(RoundedRectangle(cornerRadius: 6))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.leading, 31)
+                    .padding(.trailing, 10)
+                }
+            }
         case .screenRecorder:
             UtilityActionButton(title: screenRecorderTitle,
                                 caption: screenRecorderCaption,
