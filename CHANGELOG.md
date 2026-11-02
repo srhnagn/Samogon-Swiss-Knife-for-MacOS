@@ -1,10 +1,18 @@
 # Changelog
 
-All notable changes to this project are documented here. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
-[Semantic Versioning](https://semver.org/).
+All notable changes to this project are documented here.
 
-## [Unreleased]
+## [Samogon 1.0.0] - 2026-11-03
+
+### Summary
+Complete transformation into **Samogon — Swiss Knife for MacOS**. Fully air-gapped Zero-Trust architecture with pitch-black UI, BetterDisplay-style HiDPI external resolution management, Shottr-style Smart Scrolling Capture, and native mouse gestures.
+
+### Added
+- **Air-Gapped Zero-Trust Architecture:** Verified 0 network symbols and 0 open sockets. Zero telemetry, completely offline.
+- **Pure HiDPI Display Resolution Scaling:** BetterDisplay-style Retina UI scaling slider (`1280x720` to `3840x2160 Native`) keeping hardware output fixed at crisp 4K raster. Added `High Resolution (HiDPI)` enforcement toggle and refresh rate selector.
+- **Shottr-style Smart Scrolling Capture:** Automatic continuous scrolling screen capture powered by Apple Vision image registration (`VNTranslationalImageRegistrationRequest`).
+- **Native Mouse Gestures:** Middle-click 1x Lookup/Quick Look (Event 33), 2x Smart Zoom (Event 32), button-drag Spaces/Mission Control, and GPU smooth Cmd+Scroll zooming.
+- **Pitch-Black Design & Native Identity:** Pitch-black UI (`#000000`), Samogon Distilled Drop amblem, custom high-resolution AppIcon.
 
 ## [3.4.3] - 2026-10-29
 

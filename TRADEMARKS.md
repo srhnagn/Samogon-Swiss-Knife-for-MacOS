@@ -1,16 +1,7 @@
-# Trademarks
+# Trademarks & Identity
 
-The source code in this repository is licensed under GPL-3.0-or-later. That
-license covers copyright in the source code only.
+The source code in this repository is licensed under GPL-3.0-or-later.
+The license covers copyright in the source code.
 
-The GPL license does not grant permission to use the Vorssaint name, logo, icon,
-bundle identity, trade dress, official branding, or any signing identity
-controlled by the project maintainer.
-
-Official Vorssaint builds are distributed only by the project maintainer.
-Unofficial forks and redistributed builds must use a different name, app icon,
-bundle identifier, signing identity, update feed, and any other branding that
-could imply endorsement or official status.
-
-Do not present a modified build as Vorssaint or as an official release unless
-you have explicit permission from the project maintainer.
+The Samogon name, logo, distilled spirit amblem, and pitch-black visual identity belong to the Samogon project.
+Unofficial forks or distributions should use their own project naming and branding.

@@ -1,11 +1,11 @@
 // swift-tools-version:5.9
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Copyright (C) 2026 Vorssaint
+// Copyright (C) 2026 Samogon
 
 import PackageDescription
 
 let package = Package(
-    name: "Vorssaint",
+    name: "Samogon",
     platforms: [.macOS(.v14)],
     targets: [
         .systemLibrary(
@@ -17,7 +17,7 @@ let package = Package(
             path: "Sources/VMStatisticsCompat"
         ),
         .executableTarget(
-            name: "Vorssaint",
+            name: "Samogon",
             dependencies: ["VMStatisticsCompat", "HIDEventSystem"],
             path: "Sources/Vorssaint"
         )
