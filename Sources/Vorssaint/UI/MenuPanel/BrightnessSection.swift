@@ -61,6 +61,7 @@ struct BrightnessSection: View {
             .onAppear {
                 service.refresh()
                 service.refreshKeyboardLight()
+                DisplayResolutionService.shared.refreshAll()
             }
         }
     }
@@ -144,6 +145,10 @@ struct BrightnessSection: View {
                     .accessibilityLabel(display.name)
             }
             SoftwareDimmingButton(display: display, compact: true)
+            if display.isActive {
+                Divider().opacity(0.4)
+                DisplayResolutionControls(displayID: display.id)
+            }
         }
     }
 
@@ -308,5 +313,107 @@ func displayControlFailureText(_ failure: BrightnessService.DisplayControlFailur
     case .lastActive: return strings.lastDisplayCaption
     case .failed: return strings.switchFailed
     case .closedLid: return strings.openLidToEnable
+    }
+}
+
+private struct DisplayResolutionControls: View {
+    let displayID: CGDirectDisplayID
+    @ObservedObject private var resService = DisplayResolutionService.shared
+
+    var body: some View {
+        let current = resService.currentResolutionByDisplay[displayID]
+        let sliderList = resService.sliderResolutionsByDisplay[displayID] ?? []
+
+        if !sliderList.isEmpty {
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.up.left.and.down.right.and.arrow.up.right.and.down.left")
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                        .frame(width: 16)
+                    Text("Resolution")
+                        .font(.system(size: 11, weight: .medium))
+                    Spacer(minLength: 4)
+                    if let current {
+                        Menu {
+                            Section("Display Modes") {
+                                ForEach(resService.modesByDisplay[displayID] ?? []) { opt in
+                                    Button {
+                                        resService.setResolution(opt, for: displayID)
+                                    } label: {
+                                        HStack {
+                                            if opt == current {
+                                                Image(systemName: "checkmark")
+                                            }
+                                            Text(opt.title + opt.fullBadge)
+                                        }
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 3) {
+                                Text(current.title)
+                                    .font(.system(size: 10, weight: .semibold).monospacedDigit())
+                                if current.isHiDPI {
+                                    Text("HiDPI")
+                                        .font(.system(size: 8, weight: .bold))
+                                        .padding(.horizontal, 3)
+                                        .padding(.vertical, 1)
+                                        .background(Color.blue.opacity(0.2))
+                                        .foregroundStyle(.blue)
+                                        .clipShape(RoundedRectangle(cornerRadius: 3))
+                                }
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 7, weight: .bold))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        .menuStyle(.borderlessButton)
+                    }
+                }
+
+                if sliderList.count > 1 {
+                    Slider(
+                        value: Binding(
+                            get: { resService.sliderIndexByDisplay[displayID] ?? Double(sliderList.count - 1) },
+                            set: { newVal in
+                                resService.sliderIndexByDisplay[displayID] = newVal
+                                let targetIdx = Int(newVal.rounded())
+                                resService.applySliderStep(index: targetIdx, for: displayID)
+                            }
+                        ),
+                        in: 0...Double(sliderList.count - 1),
+                        step: 1
+                    )
+                    .controlSize(.mini)
+                }
+
+                let rates = resService.availableRefreshRates(for: displayID)
+                if rates.count > 1, let current {
+                    HStack(spacing: 5) {
+                        Text("Rate:")
+                            .font(.system(size: 9, weight: .medium))
+                            .foregroundStyle(.secondary)
+                        ForEach(rates, id: \.self) { rate in
+                            let isSelected = abs(current.refreshRate - rate) < 0.5
+                            Button {
+                                resService.setRefreshRate(rate, for: displayID)
+                            } label: {
+                                Text("\(Int(rate.rounded()))Hz")
+                                    .font(.system(size: 9, weight: isSelected ? .bold : .medium))
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1.5)
+                                    .background(isSelected ? Color.white.opacity(0.18) : Color.white.opacity(0.05))
+                                    .clipShape(RoundedRectangle(cornerRadius: 4))
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.top, 1)
+                }
+            }
+            .padding(.top, 2)
+            .padding(.bottom, 2)
+        }
     }
 }
