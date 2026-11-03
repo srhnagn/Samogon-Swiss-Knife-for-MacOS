@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/assets/readme/header.png" alt="Samogon Logo" width="560">
+</p>
+
 # Samogon — Swiss Knife for MacOS
 
 <p align="center">
