@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>Air-Gapped · Zero-Trust · Native macOS Notch, Display & Power Utility</strong><br>
-  Tek bir menü çubuğu ve dinamik çentik altında düzinelerce macOS aracının gücü.
+  The power of dozens of essential macOS utilities unified under a single native menu bar and dynamic notch.
 </p>
 
 <p align="center">
@@ -13,77 +13,77 @@
 
 ---
 
-## 🛡️ Air-Gapped & Zero-Trust Güvenlik Mimarisi
+## 🛡️ Air-Gapped & Zero-Trust Security Architecture
 
-Samogon, en yüksek gizlilik ve güvenlik standartlarına göre tasarlanmış, ağ erişiminden tamamen arındırılmış (**Air-Gapped**) yerel bir macOS aracıdır:
+Samogon is an ultra-hardened, native macOS utility engineered to the highest privacy and security standards, strictly stripped of all network access (**Air-Gapped**):
 
-* **0 Ağ Sembolü (Zero Network Symbols):** Uygulama ikilisinde hiçbir `URLSession`, `CFNetwork`, `NSURLConnection`, `socket` veya HTTP bağlantı sembolü bulunmaz (`nm -u` ile doğrulanmıştır).
-* **0 Açık Soket (Zero Open Sockets):** Sistem üzerinde hiçbir TCP/UDP dinleyici veya giden soket açmaz (`lsof -i` ile teyitlidir).
-* **Fail-Closed Güvenlik:** Telemetri, analitik, harici ping veya gizli arka plan çağrıları tamamen sıfırdır. Verileriniz asla Mac'inizi terk etmez.
-
----
-
-## ⚡ Temel Yetenekler
-
-### 🖥️ Harici Ekran HiDPI & Çözünürlük Yöneticisi (BetterDisplay Tarzı)
-* **Saf HiDPI Ölçekleme:** 4K ve harici monitörlerde fiziksel video sinyalini her zaman yerel 4K (3840×2160) donanım çözünürlüğünde sabit tutar. Asla bulanıklaştırma yapmaz.
-* **Retina UI Slider:** macOS Sistem Ayarları ve BetterDisplay mantığıyla metin ve arayüz boyutlarını Retina netliğinde yaklaştırıp uzaklaştırır (`1280×720`, `1920×1080 2x`, `2048×1152`, `2560×1440`, `3840×2160 Native`).
-* **High Resolution (HiDPI) Kilidi:** Düşük çözünürlüklü bulanık modları gizleyerek kristal netlikte Retina modlarını zorunlu kılar.
-* **DDC/CI Donanımsal Parlaklık:** Harici monitörlerin arka aydınlatmasını klavye tuşlarıyla veya arayüzden doğrudan donanım seviyesinde ayarlar.
-
-### 📸 Akıllı Kaydırmalı Ekran Görüntüsü (Shottr Tarzı)
-* **Otomatik Kaydırma (Auto-Scroll):** Web sayfalarını, uzun sohbetleri veya kod dosyalarını Vision motoru (`VNTranslationalImageRegistrationRequest`) ile otomatik olarak kaydırıp piksel kusursuzluğunda birleştirir.
-* **Gelişmiş Yakalama:** Alan, pencere, tam ekran veya kaydırmalı ekran görüntüsü tek tıkla veya kısayolla alınır.
-
-### 🖱️ Gelişmiş Fare & Hareket Sistemi (Mac Mouse Fix Alternatifi)
-* **Tekerlek Tek Tık:** Hızlı Arama & Önizleme (macOS Native Lookup & Quick Look - Event 33).
-* **Tekerlek Çift Tık:** Akıllı Yakınlaştırma (macOS Smart Zoom - Event 32).
-* **Tekerlek + Sürükleme:** Spaces ve Mission Control geçişleri.
-* **Cmd + Scroll Pürüzsüz Zoom:** GPU hızlandırmalı mikroadım yakınlaştırma.
-* **Ters / Bağımsız Kaydırma:** Trackpad ve fare tekerleğinin kaydırma yönlerini birbirinden bağımsız yönetir.
-
-### 🏝️ Dinamik Çentik (Notch Shelf) & Pano
-* **Dinamik Çentik:** MacBook kamerasının etrafındaki veya harici ekrandaki simüle çentik üzerinde medya kontrolleri, ses seviyesi ve HUD göstergeleri.
-* **Sürükle-Bırak Rafı (Shelf):** Dosya, metin ve bağlantıları imleç yanında geçici olarak park etme ve taşıma.
-* **Pano Geçmişi (Clipboard Manager):** Kopyalanan tüm metin ve görselleri yerel SQLite veritabanında saklar, hızlı arama ve yapıştırma sunar (Maccy alternatifi).
-
-### 🛠️ Sistem Araçları
-* **Uyanık Kalma (Keep Awake / Amphetamine):** Zamanlayıcı veya kapak kapalıyken Mac'in uyumasını engeller.
-* **Pencere Düzenleyici (Window Snapping):** Pencereleri ekran kenarlarına veya köşelerine anında yerleştirir.
-* **Klavye Temizleme Modu:** Tuş basışlarını geçici olarak kilitler.
-* **Uygulama Kaldırıcı (AppCleaner):** Uygulamaları tüm artık dosyaları, önbellekleri ve tercihleriyle temizler.
+* **0 Network Symbols:** The compiled binary contains zero references to `URLSession`, `CFNetwork`, `NSURLConnection`, `socket`, `getaddrinfo`, or any HTTP/network transport symbols (verified via `nm -u`).
+* **0 Open Sockets:** The process does not open or listen on any TCP/UDP sockets on the system (verified via `lsof -i`).
+* **Fail-Closed Privacy:** Telemetry, analytics, external pings, and background network calls are entirely non-existent. Your system data and clipboard content never leave your Mac.
 
 ---
 
-## 🚀 Kurulum ve Derleme
+## ⚡ Core Capabilities
 
-Samogon, harici paket bağımlılığı veya üçüncü parti pod gerektirmeden saf Swift ve Apple yerel kütüphaneleri (AppKit, SwiftUI, Vision, IOKit) ile derlenir:
+### 🖥️ External Display HiDPI & Resolution Manager (BetterDisplay-Grade)
+* **Pure HiDPI Scaling:** Keeps the physical hardware signal locked at native 4K (`3840×2160`) resolution on external 4K monitors, preventing hardware blurriness or downsampling artifacts.
+* **Retina UI Slider:** Dynamically scales user interface elements and text with crystal-clear Retina points (`1280×720`, `1920×1080 2x`, `2048×1152`, `2560×1440`, `3840×2160 Native`), adhering to macOS System Settings and BetterDisplay scaling architecture.
+* **High Resolution (HiDPI) Lock:** Filters out low-resolution non-Retina modes, ensuring only pristine HiDPI modes are selectable.
+* **DDC/CI Hardware Brightness:** Directly regulates external monitor backlight luminance via native DDC/CI commands from the menu panel or keyboard brightness keys.
+
+### 📸 Smart Scrolling Screenshot (Shottr-Grade)
+* **Autonomous Scrolling (Auto-Scroll):** Automatically captures long web pages, chats, and code files by scrolling the viewport and seamlessly stitching frames together with sub-pixel precision using Apple's Vision framework (`VNTranslationalImageRegistrationRequest`).
+* **Comprehensive Capture Suite:** Area, window, full-screen, and scrolling captures accessible via one-click triggers or global shortcuts.
+
+### 🖱️ Advanced Mouse & Gesture System (Mac Mouse Fix Alternative)
+* **Middle Click (Wheel Tap):** Triggers macOS Native Lookup & Quick Look (System Event 33).
+* **Middle Double-Click:** Activates macOS Smart Zoom (System Event 32).
+* **Middle Click + Drag:** Navigates Spaces and toggles Mission Control.
+* **Cmd + Scroll Smooth Zoom:** Delivers smooth, GPU-accelerated micro-step zoom in browsers and document viewers.
+* **Independent / Reverse Scroll:** Independently configures trackpad and external mouse scroll directions without altering macOS global preferences.
+
+### 🏝️ Dynamic Notch (Notch Shelf) & Clipboard
+* **Dynamic Notch HUD:** Expands around the MacBook camera notch (or simulates a notch on external displays) with integrated media playback controls, volume sliders, and hardware status indicators.
+* **Drag-and-Drop Shelf:** Provides a transient cursor-side shelf to park files, URLs, and text snippets during multitasking.
+* **Clipboard Manager:** Preserves copied text, code snippets, and images in a local, encrypted SQLite store with instant fuzzy search and history recall (Maccy replacement).
+
+### 🛠️ Built-in System Utilities
+* **Keep Awake (Amphetamine alternative):** Prevents display sleep and system idle sleep on customizable timers or when clamshell lid is closed.
+* **Window Snapping:** Quickly tiles windows to halves, thirds, or corners via hotkeys or edge drag.
+* **Keyboard Cleaning Mode:** Temporarily suppresses keyboard input for physical cleaning without accidental triggers.
+* **App Uninstaller (AppCleaner-grade):** Completely purges applications alongside their caches, preference plists, and application support directories.
+
+---
+
+## 🚀 Installation & Compilation
+
+Samogon compiles cleanly with pure Swift and native macOS frameworks (AppKit, SwiftUI, Vision, IOKit), with zero third-party package dependencies or CocoaPods:
 
 ```sh
-# Depoyu klonlayın
+# Clone the repository
 git clone https://github.com/srhnagn/Samogon-Swiss-Knife-for-MacOS.git
 cd "Samogon-Swiss-Knife-for-MacOS"
 
-# Derleyin ve /Applications dizinine kurup çalıştırın
+# Compile, assemble bundle, and install into /Applications
 ./build.sh --install
 ```
 
-### Sistem Gereksinimleri
-* Apple Silicon (M1 / M2 / M3 / M4 serisi Mac)
-* macOS 14 Sonoma veya daha yenisi
+### System Requirements
+* Apple Silicon (M1 / M2 / M3 / M4 family Mac)
+* macOS 14 Sonoma or newer
 * Xcode Command Line Tools (`xcode-select --install`)
 
 ---
 
-## 🔒 Gizlilik ve Güvenlik Bildirgesi
+## 🔒 Privacy & Safety Guarantee
 
-1. **Hiçbir Veri Dışarı Çıkmaz:** Samogon tamamen yerel çalışan (local-only) ve hava boşluklu (air-gapped) bir araçtır.
-2. **Sıfır İzleyici / Sıfır Reklam:** Hiçbir kullanıcı davranışı kaydedilmez veya analiz edilmez.
-3. **Şeffaf İzinler:** Erişilebilirlik ve Ekran Kaydı izinleri yalnızca pencere yönetimi ve ekran görüntüsü motoru için kullanılır.
+1. **Zero Egress:** Samogon is strictly local-only and fully air-gapped.
+2. **Zero Trackers / Zero Ads:** No telemetry, metrics collection, or tracking logic exists in the codebase.
+3. **Transparent Permissions:** Accessibility and Screen Recording permissions are utilized exclusively for local window management and screen capture routines.
 
 ---
 
-## 📜 Lisans
+## 📜 License
 
-Bu proje [GPL-3.0-or-later](LICENSE) lisansı altındadır.
-Telif Hakkı (C) 2026 Samogon.
+This project is licensed under the [GPL-3.0-or-later](LICENSE) terms.
+Copyright (C) 2026 Samogon.
