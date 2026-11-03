@@ -38,8 +38,7 @@ struct BrightnessSection: View {
                     Divider()
                     keyboardLightRow
                 }
-                Divider()
-                CorsairK70ControlCard()
+
                 if service.brightnessOSDSupported {
                     Divider()
                     Toggle(strings.osdToggle, isOn: $brightnessOSDEnabled)
