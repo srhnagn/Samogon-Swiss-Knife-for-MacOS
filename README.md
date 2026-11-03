@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/assets/readme/header.png" alt="Samogon Logo" width="560">
+  <img src="Samogon-Logo.png" alt="Samogon Logo" width="140" height="140">
 </p>
 
-# Samogon — Swiss Knife for MacOS
+<h1 align="center">Samogon — Swiss Knife for MacOS</h1>
 
 <p align="center">
   <strong>Air-Gapped · Zero-Trust · Native macOS Notch, Display & Power Utility</strong><br>
