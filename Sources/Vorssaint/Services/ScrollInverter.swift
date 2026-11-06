@@ -75,6 +75,7 @@ final class ScrollInverter: ObservableObject {
     private let pinchZoomLock = NSLock()
     private var zoomState = ScrollZoomGestureState()
     private var zoomPendingMagnification: Double = 0
+    private var zoomLastNotchTime: TimeInterval = 0
     private var zoomAnimationTimer: DispatchSourceTimer?
     private var zoomEndWorkItem: DispatchWorkItem?
     private var tapCreationRetryUsed = false
@@ -374,6 +375,10 @@ final class ScrollInverter: ObservableObject {
     }
 
     private func postPinchZoomLocked(_ delta: Double, modifier: ScrollHorizontalModifier, at point: CGPoint) {
+        let now = ProcessInfo.processInfo.systemUptime
+        let interval = now - zoomLastNotchTime
+        zoomLastNotchTime = now
+
         let isNewGesture = (zoomState.pinchModifier == nil)
         _ = zoomState.beginPinch(modifier, at: point)
 
@@ -386,7 +391,15 @@ final class ScrollInverter: ObservableObject {
         } else {
             normalizedDelta = invertedDelta
         }
-        let notchMag = normalizedDelta / 85.0
+        var notchMag = normalizedDelta / 85.0
+
+        // Momentum / Velocity scaling matching SmoothScroll coasting:
+        // Rolling the wheel faster accumulates momentum for longer, richer coasting glide.
+        if interval < 0.08 {
+            notchMag *= 1.35
+        } else if interval < 0.14 {
+            notchMag *= 1.15
+        }
 
         let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         let isChromium = frontBundle.contains("Chrome") || frontBundle.contains("Chromium") ||
@@ -396,7 +409,7 @@ final class ScrollInverter: ObservableObject {
 
         if isNewGesture {
             // Post Phase 1 (Began)
-            postPinch(phase: 1, magnification: notchMag * 0.1, at: point)
+            postPinch(phase: 1, magnification: notchMag * 0.05, at: point)
 
             if isChromium {
                 // Chromium deadzone kick: Immediately overcome Chromium's initial gesture deadzone threshold
@@ -407,6 +420,9 @@ final class ScrollInverter: ObservableObject {
 
         // Add to smooth glide momentum
         zoomPendingMagnification += notchMag
+
+        // Keep gesture alive during active input
+        scheduleZoomEndLocked(delay: 0.35)
 
         // Start high-frequency 100Hz animation timer if not already active
         if zoomAnimationTimer == nil {
@@ -420,22 +436,26 @@ final class ScrollInverter: ObservableObject {
                         return
                     }
 
-                    if abs(self.zoomPendingMagnification) > 0.0005 {
-                        // Exponential decay (ease-out) for butter-smooth gliding feel matching trackpad physics
-                        let step = self.zoomPendingMagnification * 0.30
+                    if abs(self.zoomPendingMagnification) > 0.0003 {
+                        // Smooth exponential decay matching SmoothScroll coasting physics (~11% per 10ms frame).
+                        // Gives a luxurious ~300ms physical glide that decelerates smoothly when releasing the wheel.
+                        let step = self.zoomPendingMagnification * 0.11
                         self.zoomPendingMagnification -= step
                         self.postPinch(phase: 2, magnification: step, at: self.zoomState.pinchLocation)
+                        self.scheduleZoomEndLocked(delay: 0.28)
                     } else {
                         self.zoomPendingMagnification = 0
                         self.stopZoomAnimationTimerLocked()
+                        self.scheduleZoomEndLocked(delay: 0.12)
                     }
                 }
             }
             zoomAnimationTimer = timer
             timer.resume()
         }
+    }
 
-        // Debounce timer to end gesture cleanly after scrolling pauses
+    private func scheduleZoomEndLocked(delay: TimeInterval) {
         zoomEndWorkItem?.cancel()
         let endItem = DispatchWorkItem { [weak self] in
             self?.pinchZoomLock.withLock {
@@ -443,7 +463,7 @@ final class ScrollInverter: ObservableObject {
             }
         }
         zoomEndWorkItem = endItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: endItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: endItem)
     }
 
     private func stopZoomAnimationTimerLocked() {
