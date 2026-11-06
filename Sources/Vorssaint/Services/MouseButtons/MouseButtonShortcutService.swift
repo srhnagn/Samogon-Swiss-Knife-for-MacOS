@@ -495,7 +495,7 @@ final class MouseButtonShortcutService: ObservableObject {
     private func handleMiddleClickActions(at point: CGPoint) {
         let now = ProcessInfo.processInfo.systemUptime
         let gap = now - lastMiddleClickTime
-        let doubleClickThreshold: TimeInterval = 0.32
+        let doubleClickThreshold: TimeInterval = 0.22
 
         if gap < doubleClickThreshold {
             pendingMiddleClickWork?.cancel()
@@ -509,7 +509,7 @@ final class MouseButtonShortcutService: ObservableObject {
                 self?.postQuickLook(at: point)
             }
             pendingMiddleClickWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.13, execute: work)
         }
     }
 

@@ -364,32 +364,48 @@ final class ScrollInverter: ObservableObject {
             }
             return false
         }
-        let delta = ScrollWheelSupport.zoomDelta(action.delta, axis: action.axis,
-                                                  invertVertical: direction.invertVertical,
-                                                  invertHorizontal: direction.invertHorizontal)
         return pinchZoomLock.withLock {
-            guard zoomState.accepts(direction.zoom) else { return false }
-            postPinchZoomLocked(delta, modifier: action.modifier, at: event.location)
+            guard direction.zoom.isEnabled else { return false }
+            postPinchZoomLocked(action.delta, modifier: action.modifier, at: event.location)
             return true
         }
     }
 
     private func postPinchZoomLocked(_ delta: Double, modifier: ScrollHorizontalModifier, at point: CGPoint) {
-        let previous = zoomState.pinchLocation
-        let transition = zoomState.beginPinch(modifier, at: point)
-        if transition.endPrevious { postPinch(phase: 4, magnification: 0, at: previous) }
-        if transition.begin { postPinch(phase: 1, magnification: 0, at: point) }
+        let isNewGesture = (zoomState.pinchModifier == nil)
+        _ = zoomState.beginPinch(modifier, at: point)
 
-        // Subdivide the wheel notch into smooth high-frequency micro-steps
-        // matching Mac Mouse Fix touch gesture magnification dynamics.
-        let subSteps = 4
-        let effectiveDelta = abs(delta) < 5.0 ? (delta * 6.0) : delta
-        let totalMag = effectiveDelta * 0.003
-        let stepMag = totalMag / Double(subSteps)
-        for i in 0..<subSteps {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.010) { [weak self] in
-                self?.postPinch(phase: 2, magnification: stepMag, at: point)
+        // Determine base magnification step from scroll wheel delta (Mac Mouse Fix parity: ~0.12 - 0.20 per notch)
+        let normalizedDelta: Double
+        if abs(delta) <= 2.0 {
+            normalizedDelta = delta * 12.0
+        } else {
+            normalizedDelta = delta
+        }
+        var magStep = normalizedDelta / 80.0
+
+        // Mac Mouse Fix Chromium compatibility:
+        // Chromium browsers (Chrome, Arc, Brave, Edge, Opera, Vivaldi) enforce an internal gesture deadzone
+        // threshold and ignore small Began deltas. Boosting the initial Changed event guarantees immediate response.
+        let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
+        let isChromium = frontBundle.contains("Chrome") || frontBundle.contains("Chromium") ||
+                         frontBundle.contains("Arc") || frontBundle.contains("Browser") ||
+                         frontBundle.contains("Edge") || frontBundle.contains("Opera") ||
+                         frontBundle.contains("Brave") || frontBundle.contains("Vivaldi")
+
+        if isNewGesture {
+            // Post Phase 1 (Began) with initial delta
+            postPinch(phase: 1, magnification: magStep, at: point)
+
+            if isChromium {
+                let boost = magStep > 0 ? 0.45 : -0.30
+                magStep += boost
             }
+            // Post Phase 2 (Changed)
+            postPinch(phase: 2, magnification: magStep, at: point)
+        } else {
+            // Continuous pinch stream: Post Phase 2 (Changed)
+            postPinch(phase: 2, magnification: magStep, at: point)
         }
 
         zoomEndWorkItem?.cancel()
@@ -399,7 +415,7 @@ final class ScrollInverter: ObservableObject {
             }
         }
         zoomEndWorkItem = endItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: endItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: endItem)
     }
 
     private func endPinchZoomLocked() {
@@ -410,7 +426,7 @@ final class ScrollInverter: ObservableObject {
     private func postPinch(phase: Int64, magnification: Double, at point: CGPoint?) {
         guard let gesture = CGEvent(source: nil) else { return }
         if let point { gesture.location = point }
-        gesture.type = CGEventType(rawValue: UInt32(NSEvent.EventType.gesture.rawValue))!
+        gesture.type = CGEventType(rawValue: 29)! // NSEventTypeGesture
         gesture.setIntegerValueField(CGEventField(rawValue: 110)!, value: 8) // kIOHIDEventTypeZoom
         gesture.setIntegerValueField(CGEventField(rawValue: 132)!, value: phase)
         gesture.setDoubleValueField(CGEventField(rawValue: 113)!, value: magnification)
