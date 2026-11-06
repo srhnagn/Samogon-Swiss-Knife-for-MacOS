@@ -1037,13 +1037,14 @@ enum CommandBarCatalog {
             let diskName = app.url.deletingPathExtension().lastPathComponent
             let keywords = CommandBarSearch.applicationKeywords(
                 title: app.name, diskName: diskName, alternateNames: app.alternateNames)
+            let pathSubtitle = (app.url.path as NSString).abbreviatingWithTildeInPath
             return CommandBarEntry(
                 id: "app.\(app.id)",
                 // Two copies of one app need two rows, so the row is keyed by
                 // where it lives; what the person named stays with the app.
                 stableKey: CommandBarRowShortcuts.appKey(bundleID: app.bundleID, path: app.id),
                 title: app.name,
-                subtitle: bar.kindApp,
+                subtitle: pathSubtitle,
                 keywords: keywords,
                 icon: .appIcon(path: app.url.path),
                 isActive: isRunning,
@@ -1167,7 +1168,7 @@ enum CommandBarCatalog {
                 id: "uninstall.\(app.id)",
                 stableKey: app.bundleID.map { "uninstall.bundle.\($0)" } ?? "uninstall.\(app.id)",
                 title: app.name,
-                subtitle: bar.kindApp,
+                subtitle: (app.url.path as NSString).abbreviatingWithTildeInPath,
                 keywords: app.alternateNames.joined(separator: " "),
                 icon: .appIcon(path: app.url.path),
                 revealPath: app.url.path,

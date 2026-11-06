@@ -127,12 +127,11 @@ enum SmoothScrollSupport {
     /// the rest independent from the timer cadence.
     static let responseRange = 0...100
     static let defaultResponse = 65
-    /// Extra glide length on top of the response curve. Zero reproduces the
-    /// shipped curve exactly. Higher values leave the start of each tick as
-    /// it is and slow only the landing, so the same distance coasts out
-    /// longer without the wheel feeling any less direct.
+    /// Extra glide length on top of the response curve. Higher values leave
+    /// the start of each tick as it is and slow only the landing, so the
+    /// same distance coasts out longer without the wheel feeling any less direct.
     static let coastRange = 0...100
-    static let defaultCoast = 0
+    static let defaultCoast = 35
     private static let slowResponseTime: TimeInterval = 0.16
     private static let fastResponseTime: TimeInterval = 0.04
     /// How much slower the very end of the glide runs at full coast, as a

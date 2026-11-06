@@ -623,6 +623,16 @@ swiftc "${APP_OPTIMIZATION_FLAGS[@]}" -incremental -enable-batch-mode -j "$(sysc
     "${BUILD_VARIANT_FLAGS[@]}" \
     "${APP_SOURCES[@]}" -o "build/$EXECUTABLE"
 
+echo "▸ Enforcing Zero-Trust Air-Gap Guard (Symbol Audit)…"
+FORBIDDEN_SYMBOLS=$(nm -u "build/$EXECUTABLE" 2>/dev/null | grep -iE 'URLSession|CFNetwork|nw_connection|_connect$|_getaddrinfo$' || true)
+if [[ -n "$FORBIDDEN_SYMBOLS" ]]; then
+    echo "❌ [ZERO-TRUST VIOLATION] Unauthorized network symbols found in $EXECUTABLE binary:" >&2
+    echo "$FORBIDDEN_SYMBOLS" >&2
+    echo "Build aborted to preserve strict offline air-gap guarantee." >&2
+    exit 1
+fi
+echo "✓ Zero-Trust Air-Gap verified: 0 network symbols detected."
+
 echo "▸ Compiling protected fan helper…"
 swiftc -O -target "$TARGET" -sdk "$SDK" "${SDK_COMPAT_FLAGS[@]}" "${BUILD_VARIANT_FLAGS[@]}" \
     Sources/Vorssaint/Services/FanControl/FanControlSupport.swift \
