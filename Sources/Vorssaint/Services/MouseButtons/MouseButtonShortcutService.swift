@@ -495,8 +495,9 @@ final class MouseButtonShortcutService: ObservableObject {
     private func handleMiddleClickActions(at point: CGPoint) {
         let now = ProcessInfo.processInfo.systemUptime
         let gap = now - lastMiddleClickTime
+        let doubleClickThreshold = NSEvent.doubleClickInterval > 0 ? min(NSEvent.doubleClickInterval, 0.38) : 0.34
 
-        if gap < 0.28 {
+        if gap < doubleClickThreshold {
             pendingMiddleClickWork?.cancel()
             pendingMiddleClickWork = nil
             lastMiddleClickTime = 0
@@ -508,13 +509,15 @@ final class MouseButtonShortcutService: ObservableObject {
                 self?.postQuickLook(at: point)
             }
             pendingMiddleClickWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
         }
     }
 
     private func postSmartZoom(at point: CGPoint) {
         guard let event = CGEvent(source: nil) else { return }
         event.type = CGEventType(rawValue: 32)! // smartMagnify
+        event.setIntegerValueField(CGEventField(rawValue: 55)!, value: 29) // NSEventTypeGesture (Mac Mouse Fix parity)
+        event.setIntegerValueField(CGEventField(rawValue: 110)!, value: 22) // kIOHIDEventTypeZoomToggle (Apple Trackpad 2-finger double tap)
         event.location = point
         event.post(tap: .cghidEventTap)
         NSHapticFeedbackManager.defaultPerformer.perform(.generic, performanceTime: .default)

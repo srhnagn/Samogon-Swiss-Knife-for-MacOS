@@ -137,7 +137,7 @@ enum SmoothScrollSupport {
     /// How much slower the very end of the glide runs at full coast, as a
     /// multiple of the response time. The landing slows gradually toward it,
     /// and even the slowest response settles a single tick in under a second.
-    private static let fullCoastStretch = 3.0
+    private static let fullCoastStretch = 4.5
     /// Time-based equivalent of the former one-point minimum at 60 Hz.
     private static let minimumGlideSpeed = 60.0
 
