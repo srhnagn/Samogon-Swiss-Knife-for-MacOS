@@ -495,7 +495,7 @@ final class MouseButtonShortcutService: ObservableObject {
     private func handleMiddleClickActions(at point: CGPoint) {
         let now = ProcessInfo.processInfo.systemUptime
         let gap = now - lastMiddleClickTime
-        let doubleClickThreshold = NSEvent.doubleClickInterval > 0 ? min(NSEvent.doubleClickInterval, 0.38) : 0.34
+        let doubleClickThreshold: TimeInterval = 0.32
 
         if gap < doubleClickThreshold {
             pendingMiddleClickWork?.cancel()
@@ -509,7 +509,7 @@ final class MouseButtonShortcutService: ObservableObject {
                 self?.postQuickLook(at: point)
             }
             pendingMiddleClickWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.28, execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.26, execute: work)
         }
     }
 
@@ -524,10 +524,25 @@ final class MouseButtonShortcutService: ObservableObject {
     }
 
     private func postQuickLook(at point: CGPoint) {
-        guard let event = CGEvent(source: nil) else { return }
-        event.type = CGEventType(rawValue: 33)! // quickLook
-        event.location = point
-        event.post(tap: .cghidEventTap)
+        // 1. Post native quickLook event (for Finder files and Quick Look targets)
+        if let event = CGEvent(source: nil) {
+            event.type = CGEventType(rawValue: 33)! // quickLook
+            event.location = point
+            event.post(tap: .cghidEventTap)
+        }
+
+        // 2. Post Control + Command + D (native macOS Dictionary & Data Detectors Look Up for words)
+        let dKeyCode: CGKeyCode = 0x02 // 'D'
+        let flags: CGEventFlags = [.maskControl, .maskCommand]
+        if let keyDown = CGEvent(keyboardEventSource: nil, virtualKey: dKeyCode, keyDown: true),
+           let keyUp = CGEvent(keyboardEventSource: nil, virtualKey: dKeyCode, keyDown: false) {
+            keyDown.flags = flags
+            keyUp.flags = flags
+            keyDown.location = point
+            keyUp.location = point
+            keyDown.post(tap: .cghidEventTap)
+            keyUp.post(tap: .cghidEventTap)
+        }
     }
 
     /// Smooth scrolling, Scroll Direction and linear scrolling all run at the

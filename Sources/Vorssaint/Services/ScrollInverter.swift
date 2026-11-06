@@ -383,10 +383,11 @@ final class ScrollInverter: ObservableObject {
         // Subdivide the wheel notch into smooth high-frequency micro-steps
         // matching Mac Mouse Fix touch gesture magnification dynamics.
         let subSteps = 4
-        let baseMag = delta > 0 ? 0.055 : -0.055
-        let stepMag = baseMag / Double(subSteps)
+        let effectiveDelta = abs(delta) < 5.0 ? (delta * 6.0) : delta
+        let totalMag = effectiveDelta * 0.003
+        let stepMag = totalMag / Double(subSteps)
         for i in 0..<subSteps {
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.012) { [weak self] in
+            DispatchQueue.main.asyncAfter(deadline: .now() + Double(i) * 0.010) { [weak self] in
                 self?.postPinch(phase: 2, magnification: stepMag, at: point)
             }
         }
@@ -398,7 +399,7 @@ final class ScrollInverter: ObservableObject {
             }
         }
         zoomEndWorkItem = endItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.18, execute: endItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15, execute: endItem)
     }
 
     private func endPinchZoomLocked() {
@@ -410,10 +411,9 @@ final class ScrollInverter: ObservableObject {
         guard let gesture = CGEvent(source: nil) else { return }
         if let point { gesture.location = point }
         gesture.type = CGEventType(rawValue: UInt32(NSEvent.EventType.gesture.rawValue))!
-        gesture.setIntegerValueField(CGEventField(rawValue: 55)!, value: 29) // NSEventTypeGesture (Mac Mouse Fix parity)
         gesture.setIntegerValueField(CGEventField(rawValue: 110)!, value: 8) // kIOHIDEventTypeZoom
         gesture.setIntegerValueField(CGEventField(rawValue: 132)!, value: phase)
         gesture.setDoubleValueField(CGEventField(rawValue: 113)!, value: magnification)
-        gesture.post(tap: .cghidEventTap)
+        gesture.post(tap: .cgSessionEventTap)
     }
 }
