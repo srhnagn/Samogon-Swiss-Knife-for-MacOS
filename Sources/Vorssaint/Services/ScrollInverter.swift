@@ -74,6 +74,8 @@ final class ScrollInverter: ObservableObject {
     private var linearCarryHorizontal: Double = 0
     private let pinchZoomLock = NSLock()
     private var zoomState = ScrollZoomGestureState()
+    private var zoomPendingMagnification: Double = 0
+    private var zoomAnimationTimer: DispatchSourceTimer?
     private var zoomEndWorkItem: DispatchWorkItem?
     private var tapCreationRetryUsed = false
     private var tapCreationRetryWork: DispatchWorkItem?
@@ -375,18 +377,17 @@ final class ScrollInverter: ObservableObject {
         let isNewGesture = (zoomState.pinchModifier == nil)
         _ = zoomState.beginPinch(modifier, at: point)
 
-        // Determine base magnification step from scroll wheel delta (Mac Mouse Fix parity: ~0.12 - 0.20 per notch)
+        // Direction fix: On macOS mouse wheels, forward scroll produces negative delta in this context.
+        // Invert so forward/up ALWAYS zooms IN (positive), and backward/down ALWAYS zooms OUT (negative).
+        let invertedDelta = -delta
         let normalizedDelta: Double
-        if abs(delta) <= 2.0 {
-            normalizedDelta = delta * 12.0
+        if abs(invertedDelta) <= 2.0 {
+            normalizedDelta = invertedDelta * 12.0
         } else {
-            normalizedDelta = delta
+            normalizedDelta = invertedDelta
         }
-        var magStep = normalizedDelta / 80.0
+        let notchMag = normalizedDelta / 85.0
 
-        // Mac Mouse Fix Chromium compatibility:
-        // Chromium browsers (Chrome, Arc, Brave, Edge, Opera, Vivaldi) enforce an internal gesture deadzone
-        // threshold and ignore small Began deltas. Boosting the initial Changed event guarantees immediate response.
         let frontBundle = NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? ""
         let isChromium = frontBundle.contains("Chrome") || frontBundle.contains("Chromium") ||
                          frontBundle.contains("Arc") || frontBundle.contains("Browser") ||
@@ -394,20 +395,47 @@ final class ScrollInverter: ObservableObject {
                          frontBundle.contains("Brave") || frontBundle.contains("Vivaldi")
 
         if isNewGesture {
-            // Post Phase 1 (Began) with initial delta
-            postPinch(phase: 1, magnification: magStep, at: point)
+            // Post Phase 1 (Began)
+            postPinch(phase: 1, magnification: notchMag * 0.1, at: point)
 
             if isChromium {
-                let boost = magStep > 0 ? 0.45 : -0.30
-                magStep += boost
+                // Chromium deadzone kick: Immediately overcome Chromium's initial gesture deadzone threshold
+                let boost = notchMag > 0 ? 0.38 : -0.25
+                postPinch(phase: 2, magnification: boost, at: point)
             }
-            // Post Phase 2 (Changed)
-            postPinch(phase: 2, magnification: magStep, at: point)
-        } else {
-            // Continuous pinch stream: Post Phase 2 (Changed)
-            postPinch(phase: 2, magnification: magStep, at: point)
         }
 
+        // Add to smooth glide momentum
+        zoomPendingMagnification += notchMag
+
+        // Start high-frequency 100Hz animation timer if not already active
+        if zoomAnimationTimer == nil {
+            let timer = DispatchSource.makeTimerSource(queue: .main)
+            timer.schedule(deadline: .now(), repeating: .milliseconds(10))
+            timer.setEventHandler { [weak self] in
+                guard let self else { return }
+                self.pinchZoomLock.withLock {
+                    guard self.zoomState.pinchModifier != nil else {
+                        self.stopZoomAnimationTimerLocked()
+                        return
+                    }
+
+                    if abs(self.zoomPendingMagnification) > 0.0005 {
+                        // Exponential decay (ease-out) for butter-smooth gliding feel matching trackpad physics
+                        let step = self.zoomPendingMagnification * 0.30
+                        self.zoomPendingMagnification -= step
+                        self.postPinch(phase: 2, magnification: step, at: self.zoomState.pinchLocation)
+                    } else {
+                        self.zoomPendingMagnification = 0
+                        self.stopZoomAnimationTimerLocked()
+                    }
+                }
+            }
+            zoomAnimationTimer = timer
+            timer.resume()
+        }
+
+        // Debounce timer to end gesture cleanly after scrolling pauses
         zoomEndWorkItem?.cancel()
         let endItem = DispatchWorkItem { [weak self] in
             self?.pinchZoomLock.withLock {
@@ -415,10 +443,17 @@ final class ScrollInverter: ObservableObject {
             }
         }
         zoomEndWorkItem = endItem
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22, execute: endItem)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: endItem)
+    }
+
+    private func stopZoomAnimationTimerLocked() {
+        zoomAnimationTimer?.cancel()
+        zoomAnimationTimer = nil
     }
 
     private func endPinchZoomLocked() {
+        stopZoomAnimationTimerLocked()
+        zoomPendingMagnification = 0
         let point = zoomState.pinchLocation
         if zoomState.endPinch() { postPinch(phase: 4, magnification: 0, at: point) }
     }
