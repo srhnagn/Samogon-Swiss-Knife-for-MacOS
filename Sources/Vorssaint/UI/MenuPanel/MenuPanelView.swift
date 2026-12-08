@@ -951,6 +951,8 @@ struct UtilitiesSection: View {
                     .buttonStyle(.plain)
                     .padding(.leading, 31)
                     .padding(.trailing, 10)
+                    .padding(.top, 2)
+                    .padding(.bottom, 6)
                 }
             }
         case .screenRecorder:

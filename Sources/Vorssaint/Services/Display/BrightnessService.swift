@@ -87,6 +87,7 @@ final class BrightnessService: ObservableObject {
     @Published private(set) var keyboardLightEnabled: Bool?
     @Published private(set) var displayBrightnessShortcutRegistrationFailed = false
     @Published private(set) var keyboardBrightnessShortcutRegistrationFailed = false
+    @Published private(set) var inputSourceByDisplay: [CGDirectDisplayID: UInt16] = [:]
     /// The display the island's brightness level shows: the one the
     /// brightness keys last moved, or the one picked there. Nil shows the
     /// built-in panel.
@@ -2588,6 +2589,64 @@ final class BrightnessService: ObservableObject {
 
     private func recordDDCCommandEnd(for id: CGDirectDisplayID) {
         ddcCommandEnds[id] = DispatchTime.now().uptimeNanoseconds / 1_000
+    }
+
+    func setInputSource(_ input: BrightnessSupport.DDCInputSource, for id: CGDirectDisplayID) {
+        workQueue.async { [weak self] in
+            guard let self else { return }
+            self.stateLock.lock()
+            let route = self.routes[id]
+            self.stateLock.unlock()
+            guard let route, route.method == .ddc, let service = route.service else { return }
+            let packet = BrightnessSupport.writePacket(
+                code: BrightnessSupport.inputSourceCode,
+                value: input.rawValue)
+            guard self.ddcSend(to: id, service: service, packet: packet) else { return }
+            DispatchQueue.main.async { [weak self] in
+                self?.inputSourceByDisplay[id] = input.rawValue
+            }
+        }
+    }
+
+    func refreshInputSources() {
+        workQueue.async { [weak self] in
+            guard let self,
+                  let write = BrightnessBridge.writeI2C,
+                  let read = BrightnessBridge.readI2C else { return }
+            self.stateLock.lock()
+            let targets: [(CGDirectDisplayID, CFTypeRef)] = self.routes.compactMap { id, route in
+                guard route.method == .ddc, route.ddcReadable, let service = route.service else { return nil }
+                return (id, service)
+            }
+            self.stateLock.unlock()
+            guard !targets.isEmpty else { return }
+
+            var results: [CGDirectDisplayID: UInt16] = [:]
+            for (id, service) in targets {
+                self.paceDDCCommand(for: id)
+                var request = BrightnessSupport.readRequestPacket(code: BrightnessSupport.inputSourceCode)
+                for _ in 0..<BrightnessSupport.writeCycles {
+                    usleep(BrightnessSupport.writePauseMicroseconds)
+                    _ = write(service, BrightnessSupport.chipAddress,
+                              BrightnessSupport.dataAddress,
+                              &request, UInt32(request.count))
+                }
+                usleep(BrightnessSupport.readPauseMicroseconds)
+                var reply = [UInt8](repeating: 0, count: BrightnessSupport.replyLength)
+                let readOK = read(service, BrightnessSupport.chipAddress, 0,
+                                  &reply, UInt32(reply.count)) == KERN_SUCCESS
+                self.recordDDCCommandEnd(for: id)
+                if readOK, let current = BrightnessSupport.parseInputSourceReply(reply) {
+                    results[id] = current
+                }
+            }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, !results.isEmpty else { return }
+                for (id, code) in results {
+                    self.inputSourceByDisplay[id] = code
+                }
+            }
+        }
     }
 
     private func ddcSend(to id: CGDirectDisplayID, service: CFTypeRef, packet: [UInt8]) -> Bool {

@@ -1807,9 +1807,9 @@ final class CommandBarService: ObservableObject {
         // A sum is answered, not searched: the result leads and the rest of
         // the list carries on underneath. Its row carries no id prefix of its
         // own, so the switch has to be read here or it would do nothing.
-        let answer = isEnabled(.calculator)
-            ? CommandBarCatalog.answerEntry(for: trimmed, bar: bar)
-            : nil
+        let answers = isEnabled(.calculator)
+            ? CommandBarCatalog.answerEntries(for: trimmed, bar: bar)
+            : []
         // A web address typed into the bar is opened, not searched: the row
         // leads so Return opens it at once, the way a sum's answer does.
         let openURL = CommandBarCatalog.openURLEntry(for: trimmed, bar: bar)
@@ -1908,7 +1908,13 @@ final class CommandBarService: ObservableObject {
             pool.append(contentsOf: menuEntries)
         }
         pool.append(contentsOf: clipboard)
-        pool.append(contentsOf: fileRows)
+        if !fileRows.isEmpty {
+            let existingFolderPaths = Set(pool.compactMap { $0.id.hasPrefix("folder.") ? $0.revealPath : nil })
+            pool.append(contentsOf: fileRows.filter { row in
+                guard let path = row.revealPath else { return true }
+                return !existingFolderPaths.contains(path)
+            })
+        }
 
         // The kind of each surviving row, worked out once: the ranking below
         // needs the same answer and working it out twice would double a walk
@@ -1981,10 +1987,10 @@ final class CommandBarService: ObservableObject {
 
         // A color typed on its own is placed once the rest of the list is
         // known; a conversion asked for with "to" leads like any answer.
-        let colorPreview = answer?.id == "color.preview" ? answer : nil
+        let colorPreview = answers.count == 1 && answers[0].id == "color.preview" ? answers[0] : nil
         var counts: [String: Int] = [:]
         var result: [CommandBarEntry] = []
-        if let answer, colorPreview == nil { result.append(answer) }
+        if colorPreview == nil { result.append(contentsOf: answers) }
         if let openURL { result.append(openURL) }
         if let scriptAnswer { result.append(scriptAnswer) }
         for index in ranked {

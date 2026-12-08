@@ -48,6 +48,38 @@ enum BrightnessSupport {
 
     /// VCP code for luminance in the DDC/CI standard.
     static let luminanceCode: UInt8 = 0x10
+    /// VCP code for Input Select in the DDC/CI standard (MCCS).
+    static let inputSourceCode: UInt8 = 0x60
+
+    /// Common DDC/CI input sources exposed by external monitors (HDMI / DP / USB-C).
+    enum DDCInputSource: UInt16, CaseIterable, Identifiable {
+        case displayPort1 = 0x0F
+        case displayPort2 = 0x10
+        case hdmi1 = 0x11
+        case hdmi2 = 0x12
+        case usbC = 0x1B
+
+        var id: UInt16 { rawValue }
+
+        var label: String {
+            switch self {
+            case .displayPort1: return "DisplayPort 1"
+            case .displayPort2: return "DisplayPort 2"
+            case .hdmi1: return "HDMI 1"
+            case .hdmi2: return "HDMI 2"
+            case .usbC: return "USB-C"
+            }
+        }
+
+        static func label(for rawValue: UInt16) -> String? {
+            DDCInputSource(rawValue: rawValue & 0xFF)?.label
+        }
+    }
+
+    static func parseInputSourceReply(_ reply: [UInt8]) -> UInt16? {
+        guard let parsed = parseReply(reply, code: inputSourceCode) else { return nil }
+        return parsed.current & 0xFF
+    }
     /// 7-bit I2C address DDC displays listen on.
     static let chipAddress: UInt32 = 0x37
     /// Sub-address DDC hosts write through.

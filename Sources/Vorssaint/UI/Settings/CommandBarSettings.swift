@@ -35,9 +35,23 @@ struct CommandBarSettings: View {
     /// The examples do double duty: they say what the bar can do, which no
     /// list of toggles ever manages to.
     private var examples: [String] {
-        ["100 km to mi", "2+2*3", "brightness 40", "fire", "battery"].filter {
-            $0 != "battery" || PowerSampler.hasInternalBattery
+        var list: [String] = []
+        if CommandBarPreferences.isEnabled(.calculator, disabledRaw: disabledSources) {
+            list.append("100 km to mi")
+            list.append("2+2*3")
+            if CommandBarCurrency.hasRates {
+                list.append("100 usd")
+            }
         }
+        list.append("brightness 40")
+        if CommandBarPreferences.isEnabled(.emoji, disabledRaw: disabledSources) {
+            list.append("fire")
+        }
+        if CommandBarPreferences.isEnabled(.answers, disabledRaw: disabledSources),
+           PowerSampler.hasInternalBattery {
+            list.append("battery")
+        }
+        return list
     }
 
     var body: some View {

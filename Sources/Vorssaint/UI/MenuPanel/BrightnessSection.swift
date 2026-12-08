@@ -61,6 +61,7 @@ struct BrightnessSection: View {
             .panelCard()
             .onAppear {
                 service.refresh()
+                service.refreshInputSources()
                 service.refreshKeyboardLight()
                 DisplayResolutionService.shared.refreshAll()
             }
@@ -146,6 +147,9 @@ struct BrightnessSection: View {
                     .accessibilityLabel(display.name)
             }
             SoftwareDimmingButton(display: display, compact: true)
+            if !display.isBuiltIn, display.isActive, display.method == .ddc {
+                DisplayInputSourceRow(displayID: display.id)
+            }
             if display.isActive {
                 Divider().opacity(0.4)
                 DisplayResolutionControls(displayID: display.id)
@@ -462,6 +466,54 @@ private struct DisplayResolutionControls: View {
             }
             .padding(.top, 2)
             .padding(.bottom, 2)
+        }
+    }
+}
+
+private struct DisplayInputSourceRow: View {
+    let displayID: CGDirectDisplayID
+    @ObservedObject private var service = BrightnessService.shared
+
+    private var currentLabel: String {
+        if let code = service.inputSourceByDisplay[displayID] {
+            return BrightnessSupport.DDCInputSource.label(for: code) ?? String(format: "0x%02X", code)
+        }
+        return "Switch"
+    }
+
+    var body: some View {
+        let activeCode = service.inputSourceByDisplay[displayID]
+        HStack(spacing: 6) {
+            Image(systemName: "rectangle.connected.to.line.below")
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 16)
+            Text("Input")
+                .font(.system(size: 11, weight: .medium))
+            Spacer(minLength: 4)
+            Menu {
+                ForEach(BrightnessSupport.DDCInputSource.allCases) { source in
+                    Button {
+                        service.setInputSource(source, for: displayID)
+                    } label: {
+                        HStack {
+                            if activeCode == source.rawValue {
+                                Image(systemName: "checkmark")
+                            }
+                            Text(source.label)
+                        }
+                    }
+                }
+            } label: {
+                HStack(spacing: 3) {
+                    Text(currentLabel)
+                        .font(.system(size: 10, weight: .semibold))
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 7, weight: .bold))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .menuStyle(.borderlessButton)
         }
     }
 }

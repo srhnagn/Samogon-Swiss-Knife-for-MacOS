@@ -18,12 +18,22 @@ struct CommandBarView: View {
     /// everywhere: the maths is language-free, the conversion parser already
     /// takes each language's own word for "to", and the emoji names come from
     /// Unicode, which spells them in English on purpose.
-    static func examples(_ text: CommandBarFeatureStrings) -> [String] {
-        var examples = ["100 km to mi", "2+2*3"]
-        if PowerSampler.hasInternalBattery {
+    static func examples(_ text: CommandBarFeatureStrings,
+                         isEnabled: (CommandBarSource) -> Bool = { _ in true }) -> [String] {
+        var examples: [String] = []
+        if isEnabled(.calculator) {
+            examples.append("100 km to mi")
+            examples.append("2+2*3")
+            if CommandBarCurrency.hasRates {
+                examples.append("100 usd")
+            }
+        }
+        if isEnabled(.answers), PowerSampler.hasInternalBattery {
             examples.append(text.answerBatteryLabel.lowercased())
         }
-        examples.append("fire")
+        if isEnabled(.emoji) {
+            examples.append("fire")
+        }
         return examples
     }
     /// As tall as the list is ever allowed to be, so the panel never grows
@@ -452,8 +462,9 @@ struct CommandBarView: View {
     }
 
     private var resultsList: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if service.isShowingSuggestions, service.activeCategory == nil {
+        let examples = CommandBarView.examples(text, isEnabled: service.isEnabled)
+        return VStack(alignment: .leading, spacing: 0) {
+            if service.isShowingSuggestions, service.activeCategory == nil, !examples.isEmpty {
                 // A list of commands never says the bar can add up, convert or
                 // reach into another app's menus. Examples do, and clicking
                 // one fills the field so it can be tried on the spot.
@@ -462,7 +473,7 @@ struct CommandBarView: View {
                         .font(.system(size: 9, weight: .bold))
                         .tracking(0.5)
                         .foregroundStyle(.tertiary)
-                    ForEach(CommandBarView.examples(text), id: \.self) { example in
+                    ForEach(examples, id: \.self) { example in
                         Button {
                             service.query = example
                         } label: {

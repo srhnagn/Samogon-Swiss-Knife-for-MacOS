@@ -93,7 +93,8 @@ final class CommandBarFileSearch {
         inFlight.insert(query)
         searchQueue.async { [weak self] in
             guard let self else { return }
-            let found = self.search(expression: expression,
+            let found = self.search(rawQuery: query,
+                                    expression: expression,
                                     scopes: scopes,
                                     cancellationGeneration: runCancellationGeneration)
             let paths = CommandBarFileSearchSupport.offerable(
@@ -116,7 +117,8 @@ final class CommandBarFileSearch {
 
     /// The Spotlight call itself, kept inside one synchronous function so the
     /// query object never outlives it.
-    private func search(expression: String,
+    private func search(rawQuery: String,
+                        expression: String,
                         scopes: [String],
                         cancellationGeneration runGeneration: Int) -> [String] {
         let liveScopes = scopes.filter(Self.isSearchableDirectory)
@@ -139,7 +141,18 @@ final class CommandBarFileSearch {
         guard MDQueryExecute(query, CFOptionFlags(kMDQuerySynchronous.rawValue)) else { return [] }
         let count = MDQueryGetResultCount(query)
         var paths: [String] = []
-        paths.reserveCapacity(min(count, CommandBarFileSearchSupport.candidateLimit))
+        paths.reserveCapacity(min(count, CommandBarFileSearchSupport.candidateLimit) + liveScopes.count)
+        let queryWords = CommandBarSearch.normalized(rawQuery)
+            .split(whereSeparator: \.isWhitespace)
+            .map(String.init)
+        if !queryWords.isEmpty {
+            for scope in liveScopes {
+                let folderName = CommandBarSearch.normalized((scope as NSString).lastPathComponent)
+                if queryWords.allSatisfy({ folderName.contains($0) }) {
+                    paths.append(scope)
+                }
+            }
+        }
         for index in 0..<count {
             guard let raw = MDQueryGetResultAtIndex(query, index) else { continue }
             let item = unsafeBitCast(raw, to: MDItem.self)

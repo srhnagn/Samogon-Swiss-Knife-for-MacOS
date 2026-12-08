@@ -1709,67 +1709,107 @@ enum CommandBarCatalog {
 
     // MARK: - The calculator answer
 
-    /// The pinned first row when what was typed is a sum or a conversion.
-    /// Enter copies it.
+    /// The pinned answer row(s) when what was typed is a sum, a conversion,
+    /// or a predictive unit/currency conversion. Enter copies the selected answer.
     static func answerEntry(for query: String, bar: CommandBarFeatureStrings) -> CommandBarEntry? {
+        answerEntries(for: query, bar: bar).first
+    }
+
+    static func answerEntries(for query: String, bar: CommandBarFeatureStrings) -> [CommandBarEntry] {
         if let result = CommandBarMath.evaluate(query) {
             var expression = query.trimmingCharacters(in: .whitespacesAndNewlines)
             if expression.hasSuffix("=") { expression.removeLast() }
             let completed = result.closingBrackets.isEmpty ? ""
                 : expression.trimmingCharacters(in: .whitespaces) + result.closingBrackets + " · "
-            return CommandBarEntry(
+            return [CommandBarEntry(
                 id: "math.result",
                 title: result.formatted,
                 subtitle: completed + bar.copyHint,
                 icon: .symbol("equal.square"),
                 isAnswer: true,
                 countsUsage: false,
-                run: { _ in copyAnswer(result.formatted) })
+                run: { _ in copyAnswer(result.formatted) })]
         }
         if let converted = CommandBarUnits.convert(query) {
-            return CommandBarEntry(
+            return [CommandBarEntry(
                 id: "units.result",
                 title: converted.formatted,
                 subtitle: bar.copyHint,
                 icon: .symbol("arrow.left.arrow.right"),
                 isAnswer: true,
                 countsUsage: false,
-                run: { _ in copyAnswer(converted.formatted) })
+                run: { _ in copyAnswer(converted.formatted) })]
+        }
+        if let currency = CommandBarCurrency.convert(query) {
+            return [CommandBarEntry(
+                id: "currency.result",
+                title: currency.formatted,
+                subtitle: "\(currency.detail) · \(bar.copyHint)",
+                icon: .symbol("banknote"),
+                isAnswer: true,
+                countsUsage: false,
+                run: { _ in copyAnswer(currency.formatted) })]
+        }
+        let unitPredictions = CommandBarUnits.predict(query)
+        if !unitPredictions.isEmpty {
+            return unitPredictions.map { prediction in
+                CommandBarEntry(
+                    id: prediction.id,
+                    title: prediction.formatted,
+                    subtitle: "\(prediction.detail) · \(bar.copyHint)",
+                    icon: .symbol("arrow.left.arrow.right"),
+                    isAnswer: true,
+                    countsUsage: false,
+                    run: { _ in copyAnswer(prediction.formatted) })
+            }
+        }
+        let currencyPredictions = CommandBarCurrency.predict(query)
+        if !currencyPredictions.isEmpty {
+            return currencyPredictions.map { prediction in
+                CommandBarEntry(
+                    id: prediction.id,
+                    title: prediction.formatted,
+                    subtitle: "\(prediction.detail) · \(bar.copyHint)",
+                    icon: .symbol("banknote"),
+                    isAnswer: true,
+                    countsUsage: false,
+                    run: { _ in copyAnswer(prediction.formatted) })
+            }
         }
         if let converted = CommandBarColors.convert(query) {
-            return CommandBarEntry(
+            return [CommandBarEntry(
                 id: "color.result",
                 title: converted.formatted,
                 subtitle: bar.copyHint,
                 icon: .color(converted.color),
                 isAnswer: true,
                 countsUsage: false,
-                run: { _ in copyAnswer(converted.formatted) })
+                run: { _ in copyAnswer(converted.formatted) })]
         }
         if let color = ColorValue(text: query) {
             let value = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            return CommandBarEntry(
+            return [CommandBarEntry(
                 id: "color.preview",
                 title: value,
                 subtitle: bar.copyHint,
                 icon: .color(color),
                 isAnswer: true,
                 countsUsage: false,
-                run: { _ in copyAnswer(value) })
+                run: { _ in copyAnswer(value) })]
         }
         // Dates last: a sum and a conversion are stricter, and "3" alone must
         // never become a date.
         if let dated = CommandBarDates.evaluate(query) {
-            return CommandBarEntry(
+            return [CommandBarEntry(
                 id: "date.result",
                 title: dated.formatted,
                 subtitle: dated.detail,
                 icon: .symbol("calendar"),
                 isAnswer: true,
                 countsUsage: false,
-                run: { _ in copyAnswer(dated.formatted) })
+                run: { _ in copyAnswer(dated.formatted) })]
         }
-        return nil
+        return []
     }
 
     /// A row that opens what was typed as a web address, offered only when the
